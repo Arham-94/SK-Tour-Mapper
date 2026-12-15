@@ -56,7 +56,8 @@ export default function AdminDashboardPage() {
     };
   }, []);
 
-  const playerCount = profiles.filter((p) => p.role === "player").length;
+  // const playerCount = profiles.filter((p) => p.role === "player").length;
+  const playerCount = profiles.length;
   const unverifiedPlayers = profiles.filter((p) => !p.kdr_verified);
   const openCount = tournaments.filter((t) => t.status === "open").length;
   const liveCount = tournaments.filter((t) => t.status === "live").length;
@@ -77,7 +78,8 @@ export default function AdminDashboardPage() {
               Admin Dashboard
             </h1>
             <p className="mt-1 text-sm text-slate-400 flex items-center gap-2">
-              Signed in as <span className="font-mono text-slate-200">{user?.skid}</span>
+              Signed in as{" "}
+              <span className="font-mono text-slate-200">{user?.skid}</span>
               {user && <RoleBadge role={user.role} />}
             </p>
           </div>
