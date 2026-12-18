@@ -7,13 +7,13 @@ import { useSession } from "@/components/providers/SessionProvider";
 import { useToast } from "@/components/ui";
 import { dataRepo } from "@/lib/data";
 import type { UserRole } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, roleLabel } from "@/lib/utils";
 
 const ROLES: Array<{ key: UserRole | "guest"; label: string }> = [
   { key: "guest", label: "Guest" },
-  { key: "player", label: "Player" },
-  { key: "admin", label: "Admin" },
-  { key: "superuser", label: "Superuser" },
+  { key: "player", label: roleLabel("player") },
+  { key: "admin", label: roleLabel("admin") },
+  { key: "superuser", label: roleLabel("superuser") },
 ];
 
 export function DevRoleSwitcher() {
@@ -34,7 +34,7 @@ export function DevRoleSwitcher() {
   const handleSwitch = async (role: UserRole | "guest") => {
     await switchRole(role);
     toast({
-      title: `Switched to ${role === "guest" ? "Signed Out (Guest)" : role.toUpperCase()}`,
+      title: `Switched to ${role === "guest" ? "Signed Out (Guest)" : roleLabel(role).toUpperCase()}`,
       type: "info",
     });
     router.refresh();
@@ -62,7 +62,7 @@ export function DevRoleSwitcher() {
             <Wrench className="h-3.5 w-3.5 text-violet-400" />
             <span>Switch role</span>
             <span className="rounded bg-violet-500/20 px-1.5 py-0.5 font-mono text-[10px] uppercase text-violet-300">
-              {currentRole}
+              {currentRole === "guest" ? "Guest" : roleLabel(currentRole)}
             </span>
           </span>
           {expanded ? (
@@ -96,7 +96,7 @@ export function DevRoleSwitcher() {
             </div>
             <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-400">
               <span className="truncate max-w-[160px] font-mono">
-                {user ? user.skid : "Not signed in"}
+                {user ? user.ign : "Not signed in"}
               </span>
               <button
                 type="button"

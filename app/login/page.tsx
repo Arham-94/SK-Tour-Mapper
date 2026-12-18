@@ -20,7 +20,7 @@ import {
 const DEMO_ACCOUNTS = [
   { label: "Player", email: "player@sktourmapper.gg", password: "password123" },
   { label: "Admin", email: "admin@sktourmapper.gg", password: "password123" },
-  { label: "Superuser", email: "super@sktourmapper.gg", password: "password123" },
+  { label: "Superadmin", email: "super@sktourmapper.gg", password: "password123" },
 ];
 
 function LoginForm() {
@@ -47,7 +47,7 @@ function LoginForm() {
     try {
       const profile = await login(email, password);
       toast({
-        title: `Signed in as ${profile.skid}`,
+        title: `Signed in as ${profile.ign}`,
         type: "success",
       });
       if (nextPath && nextPath.startsWith("/")) {

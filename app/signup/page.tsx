@@ -28,6 +28,7 @@ export default function SignUpPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [ign, setIgn] = useState("");
   const [discord, setDiscord] = useState("");
   const [skid, setSkid] = useState("");
   const [kdr, setKdr] = useState("");
@@ -77,6 +78,9 @@ export default function SignUpPage() {
     if (confirmPassword !== password) {
       next.confirmPassword = "Passwords do not match.";
     }
+    if (!ign.trim() || ign.trim().length < 2 || ign.trim().length > 32) {
+      next.ign = "In-game name (IGN) must be between 2 and 32 characters.";
+    }
     if (!discord.trim()) {
       next.discord = "Discord username is required.";
     }
@@ -106,6 +110,7 @@ export default function SignUpPage() {
       const profile = await signUp({
         email,
         password,
+        ign: ign.trim(),
         discord_username: discord,
         skid,
         kdr: Number.parseFloat(kdr),
@@ -113,7 +118,7 @@ export default function SignUpPage() {
         screenshot_url: screenshotUrl,
       });
       toast({
-        title: `Welcome to SK Tour Mapper, ${profile.skid}!`,
+        title: `Welcome to SK Tour Mapper, ${profile.ign}!`,
         description: "Your profile was created. An admin will verify your KDR soon.",
         type: "success",
       });
@@ -201,6 +206,16 @@ export default function SignUpPage() {
               />
             </div>
 
+            <Input
+              label="In-Game Name (IGN)"
+              placeholder="e.g. TurboKart"
+              value={ign}
+              onChange={(e) => setIgn(e.target.value)}
+              error={errors.ign}
+              hint="Shown publicly on leaderboards & brackets (2-32 chars)"
+              required
+            />
+
             <div className="grid gap-4 sm:grid-cols-2">
               <Input
                 label="Discord Username"
@@ -217,7 +232,7 @@ export default function SignUpPage() {
                 value={skid}
                 onChange={(e) => setSkid(e.target.value)}
                 error={errors.skid}
-                hint="Shown publicly on rosters & brackets"
+                hint="Unique ID, visible only to admins for verification"
                 required
               />
             </div>

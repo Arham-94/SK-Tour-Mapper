@@ -19,10 +19,12 @@ import {
   Button,
   Card,
   CardContent,
+  PlayerName,
   TournamentCardSkeleton,
   VerifiedBadge,
 } from "@/components/ui";
 import { TournamentCard } from "@/components/tournaments/TournamentCard";
+import { HeroBracketVisual } from "@/components/home/HeroBracketVisual";
 import { useSession } from "@/components/providers/SessionProvider";
 import { formatKdr } from "@/lib/utils";
 
@@ -95,55 +97,61 @@ export default function HomePage() {
     <div className="space-y-16 pb-12">
       {/* Hero */}
       <section className="relative overflow-hidden border-b border-slate-800/80 arena-grid-bg">
-        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35 }}
-            className="max-w-3xl space-y-6"
-          >
-            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3.5 py-1 text-xs font-semibold text-cyan-300">
-              <Flame className="h-3.5 w-3.5 text-orange-400" />
-              Season 1 // KDR-Balanced Smash Karts League
-            </div>
+        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-20 lg:px-8">
+          <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35 }}
+              className="lg:col-span-6 space-y-6"
+            >
+              <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3.5 py-1 text-xs font-semibold text-cyan-300">
+                <Flame className="h-3.5 w-3.5 text-orange-400" />
+                Season 1 // KDR-Balanced Smash Karts League
+              </div>
 
-            <h1 className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl leading-[1.08]">
-              Fair Squads.{" "}
-              <span className="bg-gradient-to-r from-violet-400 via-cyan-300 to-orange-400 bg-clip-text text-transparent">
-                Pure Kart Mayhem.
-              </span>
-            </h1>
+              <h1 className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl leading-[1.08]">
+                Fair Squads.{" "}
+                <span className="bg-gradient-to-r from-violet-400 via-cyan-300 to-orange-400 bg-clip-text text-transparent">
+                  Pure Kart Mayhem.
+                </span>
+              </h1>
 
-            <p className="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
-              Join verified Smash Karts tournaments across 1v1, 2v2, 3v3, and
-              Capture the Flag. SK Tour Mapper balances teams automatically by
-              KDR and runs live schedules, brackets, and standings.
-            </p>
+              <p className="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
+                Join verified Smash Karts tournaments across 1v1, 2v2, 3v3, and
+                Capture the Flag. SK Tour Mapper balances teams automatically by
+                KDR and runs live schedules, brackets, and standings.
+              </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <Link href="/tournaments">
-                <Button size="lg" variant="primary">
-                  <Trophy className="h-5 w-5" />
-                  Browse Tournaments
-                </Button>
-              </Link>
-              {!user ? (
-                <Link href="/signup">
-                  <Button size="lg" variant="outline">
-                    Sign Up to Compete
-                    <ArrowRight className="h-4 w-4" />
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <Link href="/tournaments">
+                  <Button size="lg" variant="primary">
+                    <Trophy className="h-5 w-5" />
+                    Browse Tournaments
                   </Button>
                 </Link>
-              ) : (
-                <Link href="/profile">
-                  <Button size="lg" variant="secondary">
-                    My Profile ({user.skid})
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </Link>
-              )}
+                {!user ? (
+                  <Link href="/signup">
+                    <Button size="lg" variant="outline">
+                      Sign Up to Compete
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </Link>
+                ) : (
+                  <Link href="/profile">
+                    <Button size="lg" variant="secondary">
+                      My Profile (<PlayerName ign={user.ign} />)
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </Link>
+                )}
+              </div>
+            </motion.div>
+
+            <div className="lg:col-span-6">
+              <HeroBracketVisual />
             </div>
-          </motion.div>
+          </div>
         </div>
       </section>
 
@@ -274,7 +282,7 @@ export default function HomePage() {
                     </div>
                     <div className="min-w-0">
                       <p className="truncate font-mono text-sm font-bold text-white">
-                        {player.skid}
+                        <PlayerName ign={player.ign} />
                       </p>
                       <div className="mt-0.5 flex items-center gap-2">
                         <VerifiedBadge verified={player.kdr_verified} />
@@ -299,8 +307,8 @@ export default function HomePage() {
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
           <span>
-            Only verified KDR ratings appear on the featured top 5. Discord tags
-            and verification screenshots are kept private to admins.
+            Only verified KDR ratings appear on the featured top 5. Discord tags,
+            SKIDs, and verification screenshots are kept private to admins.
           </span>
         </div>
       </section>

@@ -4,13 +4,13 @@ export function roundTwoDecimals(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-export function calculateAvgKdr(players: Profile[]): number {
+export function calculateAvgKdr(players: Array<{ kdr: number }>): number {
   if (players.length === 0) return 0;
   const total = players.reduce((sum, p) => sum + p.kdr, 0);
   return roundTwoDecimals(total / players.length);
 }
 
-function getRawAvg(players: Profile[]): number {
+function getRawAvg(players: Array<{ kdr: number }>): number {
   if (players.length === 0) return 0;
   return players.reduce((sum, p) => sum + p.kdr, 0) / players.length;
 }
@@ -20,7 +20,7 @@ function getRawAvg(players: Profile[]): number {
  * snake draft distribution, and a greedy swap balancing pass.
  *
  * For 1v1 (teamSize === 1), skips team drafting and returns individual
- * players seeded by KDR descending.
+ * players seeded by KDR descending (using IGN so private SKID is never leaked).
  */
 export function generateTeams(
   players: Profile[],
@@ -32,13 +32,13 @@ export function generateTeams(
 
   const sorted = [...players].sort((a, b) => {
     if (b.kdr !== a.kdr) return b.kdr - a.kdr;
-    return a.skid.localeCompare(b.skid);
+    return a.ign.localeCompare(b.ign);
   });
 
   // For 1v1, skip teams and seed individual players by KDR
   if (teamSize === 1) {
     return sorted.map((player) => ({
-      name: player.skid,
+      name: player.ign,
       avg_kdr: roundTwoDecimals(player.kdr),
       players: [player],
     }));

@@ -6,7 +6,7 @@ import {
   validateAndResolveMatchResult,
 } from "@/lib/logic";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { validateMaxPlayers } from "@/lib/utils";
+import { validateIgn, validateMaxPlayers } from "@/lib/utils";
 import type {
   CreateTournamentInput,
   KdrChange,
@@ -57,6 +57,17 @@ async function dataUrlToBlob(dataUrl: string): Promise<{
   return { blob, ext, contentType };
 }
 
+function extractThumbnailStoragePath(
+  url: string | null | undefined
+): string | null {
+  if (!url) return null;
+  const marker = "/storage/v1/object/public/tournament-thumbnails/";
+  const idx = url.indexOf(marker);
+  if (idx === -1) return null;
+  const rawPath = url.slice(idx + marker.length).split("?")[0];
+  return rawPath ? decodeURIComponent(rawPath) : null;
+}
+
 class SupabaseDataRepository implements DataRepository {
   private get client() {
     return createSupabaseBrowserClient();
@@ -94,7 +105,7 @@ class SupabaseDataRepository implements DataRepository {
   async getPublicPlayers(): Promise<PublicPlayerInfo[]> {
     const { data, error } = await this.client
       .from("public_players")
-      .select("id, skid, kdr, kdr_verified, region")
+      .select("id, ign, kdr, kdr_verified, region, role")
       .order("kdr", { ascending: false });
 
     if (error) throw translateDbError(error);
@@ -139,9 +150,13 @@ class SupabaseDataRepository implements DataRepository {
     const email = input.email.trim().toLowerCase();
     const discord = input.discord_username.trim();
     const skid = input.skid.trim();
+    const ignCheck = validateIgn(input.ign);
 
     if (!email || !input.password || !discord || !skid) {
       throw new Error("All fields are required.");
+    }
+    if (!ignCheck.valid) {
+      throw new Error(ignCheck.error);
     }
     if (input.password.length < 6) {
       throw new Error("Password must be at least 6 characters.");
@@ -170,6 +185,7 @@ class SupabaseDataRepository implements DataRepository {
       password: input.password,
       options: {
         data: {
+          ign: ignCheck.trimmed,
           discord_username: discord,
           skid,
           kdr: roundTwoDecimals(input.kdr),
@@ -253,13 +269,28 @@ class SupabaseDataRepository implements DataRepository {
   }
 
   async updatePassword(newPassword: string): Promise<void> {
-    if (newPassword.length < 6) {
-      throw new Error("Password must be at least 6 characters.");
+    if (newPassword.length < 8) {
+      throw new Error("Password must be at least 8 characters.");
     }
     const { error } = await this.client.auth.updateUser({
       password: newPassword,
     });
     if (error) throw translateDbError(error);
+  }
+
+  async updateOwnIgn(playerId: string, ign: string): Promise<Profile> {
+    const check = validateIgn(ign);
+    if (!check.valid) throw new Error(check.error);
+
+    const { data, error } = await this.client
+      .from("profiles")
+      .update({ ign: check.trimmed })
+      .eq("id", playerId)
+      .select("*")
+      .single();
+
+    if (error) throw translateDbError(error);
+    return mapProfileRow(data as DbProfileRow);
   }
 
   async getScreenshotSignedUrl(pathOrUrl: string): Promise<string> {
@@ -313,10 +344,15 @@ class SupabaseDataRepository implements DataRepository {
 
   async updateProfileByAdmin(
     playerId: string,
-    updates: { kdr?: number; region?: Region },
+    updates: { ign?: string; kdr?: number; region?: Region },
     changedBy: string
   ): Promise<{ profile: Profile; changes: KdrChange[] }> {
     const patch: Record<string, unknown> = {};
+    if (updates.ign !== undefined) {
+      const check = validateIgn(updates.ign);
+      if (!check.valid) throw new Error(check.error);
+      patch.ign = check.trimmed;
+    }
     if (updates.kdr !== undefined) {
       if (Number.isNaN(updates.kdr) || updates.kdr < 0 || updates.kdr > 50) {
         throw new Error("KDR must be between 0 and 50.");
@@ -355,6 +391,36 @@ class SupabaseDataRepository implements DataRepository {
     return mapProfileRow(data as DbProfileRow);
   }
 
+  async setProfileSuspended(
+    playerId: string,
+    suspended: boolean
+  ): Promise<Profile> {
+    const { data, error } = await this.client
+      .from("profiles")
+      .update({ is_suspended: suspended })
+      .eq("id", playerId)
+      .select("*")
+      .single();
+
+    if (error) throw translateDbError(error);
+    return mapProfileRow(data as DbProfileRow);
+  }
+
+  async deletePlayerAccount(): Promise<void> {
+    throw new Error(
+      "Account deletion must be invoked via server action in Supabase mode."
+    );
+  }
+
+  async resetPlayerPasswordMock(): Promise<{
+    temporaryPassword: string;
+    ign: string;
+  }> {
+    throw new Error(
+      "Password reset must be invoked via server action in Supabase mode."
+    );
+  }
+
   async getKdrHistory(playerId: string): Promise<KdrChange[]> {
     const { data, error } = await this.client
       .from("kdr_changes")
@@ -367,6 +433,20 @@ class SupabaseDataRepository implements DataRepository {
   }
 
   // Tournaments
+  private async deleteOldThumbnailBestEffort(
+    oldUrl: string | null | undefined,
+    newUrl: string | null | undefined
+  ): Promise<void> {
+    if (!oldUrl || oldUrl === newUrl) return;
+    const oldPath = extractThumbnailStoragePath(oldUrl);
+    if (!oldPath) return;
+    try {
+      await this.client.storage.from("tournament-thumbnails").remove([oldPath]);
+    } catch {
+      // Best-effort cleanup of replaced or removed thumbnail
+    }
+  }
+
   private async uploadThumbnailIfNeeded(
     thumbnailUrl: string | null | undefined,
     tournamentId: string
@@ -375,7 +455,7 @@ class SupabaseDataRepository implements DataRepository {
     if (!thumbnailUrl.startsWith("data:")) return thumbnailUrl;
 
     const { blob, ext, contentType } = await dataUrlToBlob(thumbnailUrl);
-    const path = `${tournamentId}-${Date.now()}.${ext}`;
+    const path = `${tournamentId}/${Date.now()}.${ext}`;
     const supabase = this.client;
     const { error } = await supabase.storage
       .from("tournament-thumbnails")
@@ -413,6 +493,10 @@ class SupabaseDataRepository implements DataRepository {
     if (!input.title.trim()) {
       throw new Error("Tournament title is required.");
     }
+    const trimmedDesc = input.description?.trim() ?? null;
+    if (trimmedDesc && trimmedDesc.length > 1000) {
+      throw new Error("Description must be 1000 characters or less.");
+    }
     const maxErr = validateMaxPlayers(input.max_players, input.team_size);
     if (maxErr) {
       throw new Error(maxErr);
@@ -429,6 +513,7 @@ class SupabaseDataRepository implements DataRepository {
       .insert({
         id: tournamentId,
         title: input.title.trim(),
+        description: trimmedDesc || null,
         format: input.format,
         team_size: input.team_size,
         max_players: input.max_players,
@@ -462,6 +547,13 @@ class SupabaseDataRepository implements DataRepository {
 
     const patch: Record<string, unknown> = {};
     if (input.title !== undefined) patch.title = input.title.trim();
+    if (input.description !== undefined) {
+      const trimmedDesc = input.description?.trim() ?? null;
+      if (trimmedDesc && trimmedDesc.length > 1000) {
+        throw new Error("Description must be 1000 characters or less.");
+      }
+      patch.description = trimmedDesc || null;
+    }
     if (input.format !== undefined) patch.format = input.format;
     if (input.team_size !== undefined) patch.team_size = input.team_size;
     if (input.max_players !== undefined) patch.max_players = input.max_players;
@@ -477,6 +569,10 @@ class SupabaseDataRepository implements DataRepository {
         input.thumbnail_url,
         id
       );
+      await this.deleteOldThumbnailBestEffort(
+        current.thumbnail_url,
+        patch.thumbnail_url as string | null
+      );
     }
 
     const { data, error } = await this.client
@@ -491,7 +587,6 @@ class SupabaseDataRepository implements DataRepository {
   }
 
   async deleteTournament(id: string): Promise<void> {
-    // Clear self-referencing next_match_id and match->team FKs first safely
     await this.client
       .from("matches")
       .update({ next_match_id: null })
@@ -571,6 +666,17 @@ class SupabaseDataRepository implements DataRepository {
     if (error) throw translateDbError(error);
   }
 
+  async adminRemoveFromTournament(
+    tournamentId: string,
+    playerId: string
+  ): Promise<void> {
+    const { error } = await this.client.rpc("admin_remove_from_tournament", {
+      t_id: tournamentId,
+      p_id: playerId,
+    });
+    if (error) throw translateDbError(error);
+  }
+
   // Teams
   async getTeams(tournamentId: string): Promise<TeamWithMembers[]> {
     const supabase = this.client;
@@ -596,40 +702,29 @@ class SupabaseDataRepository implements DataRepository {
       player_id: string;
     }>;
 
-    // Fetch public_players safely so non-admins never touch profiles
+    // Fetch public_players safely so non-admins never see SKID/Discord
     const playerIds = Array.from(new Set(membersList.map((m) => m.player_id)));
     let pubRows: DbPublicPlayerRow[] = [];
     if (playerIds.length > 0) {
       const { data, error: pubErr } = await supabase
         .from("public_players")
-        .select("id, skid, kdr, kdr_verified, region")
+        .select("id, ign, kdr, kdr_verified, region, role")
         .in("id", playerIds);
 
       if (pubErr) throw translateDbError(pubErr);
       pubRows = (data ?? []) as DbPublicPlayerRow[];
     }
     const pubMap = new Map(
-      (pubRows as DbPublicPlayerRow[]).map((p) => [p.id, mapPublicPlayerRow(p)])
+      pubRows.map((p) => [p.id, mapPublicPlayerRow(p)])
     );
 
     return teams.map((team) => {
       const mIds = membersList
         .filter((m) => m.team_id === team.id)
         .map((m) => m.player_id);
-      const members: Profile[] = mIds
+      const members: PublicPlayerInfo[] = mIds
         .map((pid) => pubMap.get(pid))
-        .filter((p): p is PublicPlayerInfo => Boolean(p))
-        .map((p) => ({
-          id: p.id,
-          discord_username: "",
-          skid: p.skid,
-          kdr: p.kdr,
-          kdr_verified: p.kdr_verified,
-          screenshot_url: "",
-          region: p.region,
-          role: "player",
-          created_at: "",
-        }));
+        .filter((p): p is PublicPlayerInfo => Boolean(p));
 
       return {
         ...team,
@@ -677,7 +772,6 @@ class SupabaseDataRepository implements DataRepository {
     const players = (profRows as DbProfileRow[]).map(mapProfileRow);
     const generated = generateTeams(players, tournament.team_size);
 
-    // Replace existing unlocked teams
     const { error: delErr } = await supabase
       .from("teams")
       .delete()
@@ -761,7 +855,6 @@ class SupabaseDataRepository implements DataRepository {
       throw new Error("Selected players are not on the specified teams.");
     }
 
-    // Delete the two membership rows and insert swapped ones
     const { error: delErr } = await supabase
       .from("team_members")
       .delete()
@@ -809,6 +902,49 @@ class SupabaseDataRepository implements DataRepository {
     }
 
     return this.setTournamentStatus(tournamentId, "teams_locked");
+  }
+
+  async resetTeamsAndSchedule(tournamentId: string): Promise<Tournament> {
+    const supabase = this.client;
+    const tournament = await this.getTournamentById(tournamentId);
+    if (!tournament) throw new Error("Tournament not found.");
+
+    const existingMatches = await this.getMatches(tournamentId);
+    if (
+      existingMatches.some(
+        (m) => m.status === "completed" && !m.is_bye
+      )
+    ) {
+      throw new Error(
+        "Cannot reset teams and schedule after a match has been completed."
+      );
+    }
+
+    if (existingMatches.length > 0) {
+      const { error: unlinkErr } = await supabase
+        .from("matches")
+        .update({ next_match_id: null })
+        .eq("tournament_id", tournamentId);
+      if (unlinkErr) throw translateDbError(unlinkErr);
+
+      const { error: delMatchErr } = await supabase
+        .from("matches")
+        .delete()
+        .eq("tournament_id", tournamentId);
+      if (delMatchErr) throw translateDbError(delMatchErr);
+    }
+
+    const { error: delTeamsErr } = await supabase
+      .from("teams")
+      .delete()
+      .eq("tournament_id", tournamentId);
+    if (delTeamsErr) throw translateDbError(delTeamsErr);
+
+    const regs = await this.getRegistrations(tournamentId);
+    const nextStatus: TournamentStatus =
+      regs.length >= tournament.max_players ? "full" : "open";
+
+    return this.setTournamentStatus(tournamentId, nextStatus);
   }
 
   // Matches
@@ -860,7 +996,6 @@ class SupabaseDataRepository implements DataRepository {
       throw new Error("Schedule cannot be regenerated after teams are locked.");
     }
 
-    // Clear old matches cleanly (clear self-FK next_match_id first)
     if (existingMatches.length > 0) {
       const { error: unlinkErr } = await supabase
         .from("matches")
@@ -886,7 +1021,6 @@ class SupabaseDataRepository implements DataRepository {
       }
     );
 
-    // Insert Finals -> Round 1 so referenced next_match_id rows exist in the single batch
     const rowsDescending = [...generated]
       .sort((a, b) => b.round - a.round || a.match_number - b.match_number)
       .map((m) => ({
@@ -912,7 +1046,6 @@ class SupabaseDataRepository implements DataRepository {
       .insert(rowsDescending);
 
     if (insertErr) {
-      // Fallback: insert without next_match_id, then link
       const withoutLinks = rowsDescending.map((r) => ({
         ...r,
         next_match_id: null,
@@ -974,8 +1107,6 @@ class SupabaseDataRepository implements DataRepository {
         ? "live"
         : match.status;
 
-    // Do NOT manually update next_match_id slots or tournament status;
-    // PostgreSQL triggers handle advancing winners and tournament status transitions.
     const { error: updateErr } = await supabase
       .from("matches")
       .update({
@@ -1037,19 +1168,14 @@ class SupabaseDataRepository implements DataRepository {
     };
   }
 
-  // Mock-only session conveniences (no-ops in Supabase cookie mode)
   async getSessionProfileId(): Promise<string | null> {
     const profile = await this.getCurrentProfile();
     return profile?.id ?? null;
   }
 
-  async setSessionProfileId(): Promise<void> {
-    // Managed by Supabase Auth cookies
-  }
+  async setSessionProfileId(): Promise<void> {}
 
-  async resetMockData(): Promise<void> {
-    // No-op in Supabase mode
-  }
+  async resetMockData(): Promise<void> {}
 }
 
 export const supabaseRepository = new SupabaseDataRepository();

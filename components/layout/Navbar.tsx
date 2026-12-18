@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useSession } from "@/components/providers/SessionProvider";
-import { Button, RoleBadge } from "@/components/ui";
+import { Button, PlayerName, RoleBadge } from "@/components/ui";
 import { cn, formatKdr } from "@/lib/utils";
 
 export function Navbar() {
@@ -96,7 +96,7 @@ export function Navbar() {
                 className="flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-1.5 hover:border-cyan-500/40 transition-colors"
               >
                 <span className="text-xs font-mono font-bold text-slate-100">
-                  {user.discord_username}
+                  <PlayerName ign={user.ign} />
                 </span>
                 <span className="text-xs font-mono text-cyan-400">
                   {formatKdr(user.kdr)} KDR
@@ -176,7 +176,7 @@ export function Navbar() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-mono font-bold text-white">
-                    {user.skid}
+                    <PlayerName ign={user.ign} />
                   </span>
                   <RoleBadge role={user.role} />
                 </div>

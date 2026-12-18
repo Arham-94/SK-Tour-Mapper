@@ -15,8 +15,10 @@ import {
   CardTitle,
   EmptyState,
   Input,
+  PlayerName,
   useToast,
 } from "@/components/ui";
+import { getPasswordStrength } from "@/lib/utils";
 
 export default function ChangePasswordPage() {
   const router = useRouter();
@@ -54,9 +56,9 @@ export default function ChangePasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 6) {
+    if (password.length < 8) {
       toast({
-        title: "Password must be at least 6 characters.",
+        title: "Password must be at least 8 characters.",
         type: "error",
       });
       return;
@@ -105,26 +107,41 @@ export default function ChangePasswordPage() {
           <CardTitle className="text-2xl text-white">Change Password</CardTitle>
           <CardDescription>
             Update the password for{" "}
-            <span className="font-mono text-slate-200">{user.skid}</span>.
+            <span className="font-mono text-slate-200">
+              <PlayerName ign={user.ign} />
+            </span>
+            .
           </CardDescription>
         </CardHeader>
 
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
-            <Input
-              label="New Password"
-              type="password"
-              placeholder="At least 6 characters"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
+            <div className="space-y-1.5">
+              <Input
+                label="New Password"
+                type="password"
+                placeholder="At least 8 characters"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={8}
+                required
+              />
+              {password.length > 0 && (
+                <p className="text-[11px] text-slate-400">
+                  Strength:{" "}
+                  <span className="text-slate-200">
+                    {getPasswordStrength(password).label}
+                  </span>
+                </p>
+              )}
+            </div>
             <Input
               label="Confirm New Password"
               type="password"
               placeholder="Repeat password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
+              minLength={8}
               required
             />
             <Button

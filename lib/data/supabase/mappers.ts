@@ -1,3 +1,4 @@
+import { normalizeSupabaseUrl } from "@/lib/supabase/url";
 import type {
   KdrChange,
   Match,
@@ -17,11 +18,13 @@ import type {
 
 export interface DbProfileRow {
   id: string;
+  ign: string;
   discord_username: string;
   skid: string;
   kdr: number | string;
   region: Region;
   kdr_verified: boolean;
+  is_suspended: boolean;
   screenshot_path: string | null;
   role: UserRole;
   created_at: string;
@@ -29,10 +32,11 @@ export interface DbProfileRow {
 
 export interface DbPublicPlayerRow {
   id: string;
-  skid: string;
+  ign: string;
   kdr: number | string;
   kdr_verified: boolean;
   region: Region;
+  role: UserRole;
 }
 
 export interface DbKdrChangeRow {
@@ -47,6 +51,7 @@ export interface DbKdrChangeRow {
 export interface DbTournamentRow {
   id: string;
   title: string;
+  description: string | null;
   format: TournamentFormat;
   team_size: number;
   max_players: number;
@@ -94,10 +99,12 @@ export interface DbMatchRow {
 export function mapProfileRow(row: DbProfileRow): Profile {
   return {
     id: row.id,
+    ign: row.ign || row.discord_username,
     discord_username: row.discord_username,
     skid: row.skid,
     kdr: Number(row.kdr),
     kdr_verified: Boolean(row.kdr_verified),
+    is_suspended: Boolean(row.is_suspended),
     screenshot_url: row.screenshot_path ?? "",
     region: row.region,
     role: row.role,
@@ -108,10 +115,11 @@ export function mapProfileRow(row: DbProfileRow): Profile {
 export function mapPublicPlayerRow(row: DbPublicPlayerRow): PublicPlayerInfo {
   return {
     id: row.id,
-    skid: row.skid,
+    ign: row.ign,
     kdr: Number(row.kdr),
     kdr_verified: Boolean(row.kdr_verified),
     region: row.region,
+    role: row.role,
   };
 }
 
@@ -127,10 +135,31 @@ export function mapKdrChangeRow(row: DbKdrChangeRow): KdrChange {
   };
 }
 
+function resolveTournamentThumbnailUrl(
+  raw: string | null | undefined
+): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith("data:") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("/")
+  ) {
+    return trimmed;
+  }
+  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  if (!baseUrl) return trimmed;
+  const cleanPath = trimmed.replace(/^tournament-thumbnails\//, "");
+  return `${normalizeSupabaseUrl(baseUrl)}/storage/v1/object/public/tournament-thumbnails/${cleanPath}`;
+}
+
 export function mapTournamentRow(row: DbTournamentRow): Tournament {
   return {
     id: row.id,
     title: row.title,
+    description: row.description ?? null,
     format: row.format,
     team_size: Number(row.team_size),
     max_players: Number(row.max_players),
@@ -138,7 +167,7 @@ export function mapTournamentRow(row: DbTournamentRow): Tournament {
     status: row.status,
     schedule_type: row.schedule_type,
     region: row.region ?? "all",
-    thumbnail_url: row.thumbnail_url ?? null,
+    thumbnail_url: resolveTournamentThumbnailUrl(row.thumbnail_url),
     is_third_place: Boolean(row.has_third_place),
   };
 }
@@ -182,12 +211,30 @@ export function mapMatchRow(row: DbMatchRow): Match {
 }
 
 export function translateDbError(
-  error: { message?: string; code?: string } | null | undefined,
+  error: { message?: string; code?: string; status?: number } | null | undefined,
   fallback = "Database request failed."
 ): Error {
   const msg = error?.message ?? fallback;
   const lower = msg.toLowerCase();
 
+  if (
+    error?.status === 429 ||
+    lower.includes("rate limit") ||
+    lower.includes("too many requests") ||
+    lower.includes("for security purposes")
+  ) {
+    return new Error("Too many requests. Please try again in a few minutes.");
+  }
+  if (lower.includes("kdr must be verified")) {
+    return new Error(
+      "Your KDR must be verified by an admin before you can join."
+    );
+  }
+  if (lower.includes("account is suspended")) {
+    return new Error(
+      "Your account is suspended. Contact an admin on Discord."
+    );
+  }
   if (lower.includes("tournament full")) {
     return new Error("This tournament is already full.");
   }
@@ -197,12 +244,15 @@ export function translateDbError(
   if (lower.includes("another region")) {
     return new Error("This tournament is for another region.");
   }
+  if (lower.includes("reset the teams before removing")) {
+    return new Error("Teams are locked. Reset the teams before removing players");
+  }
   if (lower.includes("teams are locked")) {
     return new Error("Cannot leave after teams have been locked.");
   }
   if (lower.includes("already registered") || error?.code === "23505") {
     if (lower.includes("registrations")) {
-      return new Error("You are already registered for this tournament.");
+      return new Error("You already joined this tournament.");
     }
     if (lower.includes("skid")) {
       return new Error("This Smash Karts ID (SKID) is already registered.");

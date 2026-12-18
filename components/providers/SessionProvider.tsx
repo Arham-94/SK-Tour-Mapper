@@ -19,6 +19,8 @@ interface SessionContextValue {
   logout: () => Promise<void>;
   switchRole: (role: UserRole | "guest") => Promise<void>;
   refreshUser: () => Promise<void>;
+  verificationBannerDismissed: boolean;
+  dismissVerificationBanner: () => void;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -26,6 +28,12 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [verificationBannerDismissed, setVerificationBannerDismissed] =
+    useState(false);
+
+  const dismissVerificationBanner = useCallback(() => {
+    setVerificationBannerDismissed(true);
+  }, []);
 
   const loadCurrentUser = useCallback(async () => {
     try {
@@ -132,6 +140,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         logout,
         switchRole,
         refreshUser,
+        verificationBannerDismissed,
+        dismissVerificationBanner,
       }}
     >
       {children}

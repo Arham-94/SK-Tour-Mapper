@@ -20,10 +20,12 @@ export type MatchStatus = "scheduled" | "live" | "completed";
 
 export interface Profile {
   id: string;
+  ign: string;
   discord_username: string;
   skid: string;
   kdr: number;
   kdr_verified: boolean;
+  is_suspended: boolean;
   screenshot_url: string;
   region: Region;
   role: UserRole;
@@ -35,9 +37,11 @@ export interface KdrChange {
   player_id: string;
   old_kdr: number;
   new_kdr: number;
-  change_type?: "kdr" | "region";
+  change_type?: "kdr" | "region" | "ign";
   old_region?: Region;
   new_region?: Region;
+  old_ign?: string;
+  new_ign?: string;
   changed_by: string;
   changed_at: string;
 }
@@ -45,6 +49,7 @@ export interface KdrChange {
 export interface Tournament {
   id: string;
   title: string;
+  description: string | null;
   format: TournamentFormat;
   team_size: number;
   max_players: number;
@@ -97,15 +102,16 @@ export interface Match {
 
 export interface PublicPlayerInfo {
   id: string;
-  skid: string;
+  ign: string;
   kdr: number;
   kdr_verified: boolean;
   region: Region;
+  role: UserRole;
   joined_at?: string;
 }
 
 export interface TeamWithMembers extends Team {
-  members: Profile[];
+  members: PublicPlayerInfo[];
 }
 
 export interface StandingRow {
@@ -131,6 +137,7 @@ export interface AuthCredentials {
 export interface SignUpInput {
   email: string;
   password: string;
+  ign: string;
   discord_username: string;
   skid: string;
   kdr: number;
@@ -140,6 +147,7 @@ export interface SignUpInput {
 
 export interface CreateTournamentInput {
   title: string;
+  description?: string | null;
   format: TournamentFormat;
   team_size: number;
   max_players: number;
@@ -153,6 +161,7 @@ export interface CreateTournamentInput {
 
 export interface UpdateTournamentInput {
   title?: string;
+  description?: string | null;
   format?: TournamentFormat;
   team_size?: number;
   max_players?: number;

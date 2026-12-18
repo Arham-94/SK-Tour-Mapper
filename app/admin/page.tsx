@@ -21,6 +21,7 @@ import {
   CardHeader,
   CardTitle,
   FormatBadge,
+  PlayerName,
   RoleBadge,
   Skeleton,
   StatusBadge,
@@ -62,7 +63,7 @@ export default function AdminDashboardPage() {
   const openCount = tournaments.filter((t) => t.status === "open").length;
   const liveCount = tournaments.filter((t) => t.status === "live").length;
 
-  const isSuperuser = user?.role === "superuser";
+  const isSuperadmin = user?.role === "superuser";
 
   return (
     <AdminGuard>
@@ -79,7 +80,9 @@ export default function AdminDashboardPage() {
             </h1>
             <p className="mt-1 text-sm text-slate-400 flex items-center gap-2">
               Signed in as{" "}
-              <span className="font-mono text-slate-200">{user?.skid}</span>
+              <span className="font-mono text-slate-200">
+                {user ? <PlayerName ign={user.ign} /> : ""}
+              </span>
               {user && <RoleBadge role={user.role} />}
             </p>
           </div>
@@ -91,7 +94,7 @@ export default function AdminDashboardPage() {
             <Link href="/admin/tournaments">
               <Button variant="outline">All Tournaments</Button>
             </Link>
-            {isSuperuser && (
+            {isSuperadmin && (
               <Link href="/admin/tournaments/new">
                 <Button variant="primary">
                   <Plus className="h-4 w-4" />
@@ -141,7 +144,7 @@ export default function AdminDashboardPage() {
                 {unverifiedPlayers.length}
               </p>
               <Link
-                href="/admin/players"
+                href="/admin/players?filter=unverified"
                 className="mt-2 inline-flex items-center gap-1 text-xs text-amber-300 hover:underline"
               >
                 Review screenshots <ArrowRight className="h-3 w-3" />
@@ -203,17 +206,17 @@ export default function AdminDashboardPage() {
                 >
                   <div className="min-w-0">
                     <p className="font-mono text-sm font-bold text-white truncate">
-                      {p.skid}
+                      <PlayerName ign={p.ign} />
                     </p>
                     <p className="text-xs text-slate-400 truncate">
-                      Discord: {p.discord_username}
+                      SKID: {p.skid} • Discord: {p.discord_username}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <span className="font-mono text-sm font-bold text-cyan-300">
                       {formatKdr(p.kdr)}
                     </span>
-                    <Link href="/admin/players">
+                    <Link href="/admin/players?filter=unverified">
                       <Button size="sm" variant="secondary">
                         Review
                       </Button>

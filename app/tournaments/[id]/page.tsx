@@ -33,6 +33,7 @@ import {
   CardTitle,
   EmptyState,
   FormatBadge,
+  PlayerName,
   ProgressBar,
   RegionBadge,
   Skeleton,
@@ -50,7 +51,7 @@ import {
 import { BracketView } from "@/components/tournaments/BracketView";
 import { ScheduleView } from "@/components/tournaments/ScheduleView";
 import { StandingsTable } from "@/components/tournaments/StandingsTable";
-import { TournamentBanner } from "@/components/tournaments/TournamentBanner";
+import { TournamentThumbnail } from "@/components/tournaments/TournamentThumbnail";
 import { useSession } from "@/components/providers/SessionProvider";
 import {
   formatDateTime,
@@ -114,10 +115,11 @@ export default function TournamentDetailPage() {
         return [
           {
             id: p.id,
-            skid: p.skid,
+            ign: p.ign,
             kdr: p.kdr,
             kdr_verified: p.kdr_verified,
             region: p.region,
+            role: p.role,
             joined_at: reg.joined_at,
           },
         ];
@@ -137,12 +139,16 @@ export default function TournamentDetailPage() {
       tournament.region !== "all" &&
       tournament.region !== user.region
   );
+  const isUnverified = Boolean(user && !user.kdr_verified);
+  const isSuspended = Boolean(user && user.is_suspended);
   const canJoin = Boolean(
     tournament &&
       tournament.status === "open" &&
       seatsLeft > 0 &&
       !isJoined &&
-      !isRegionMismatch
+      !isRegionMismatch &&
+      !isUnverified &&
+      !isSuspended
   );
   const canLeave = Boolean(
     tournament &&
@@ -305,13 +311,15 @@ export default function TournamentDetailPage() {
 
       {/* Hero summary card */}
       <Card className="overflow-hidden">
-        <TournamentBanner
+        <TournamentThumbnail
           title={tournament.title}
           thumbnailUrl={tournament.thumbnail_url}
+          format={tournament.format}
           subtitle={`${getFormatLabel(tournament.format)} • ${getRegionLabel(
             tournament.region
           )}`}
-          heightClass="h-44 sm:h-56"
+          sizes="(max-width: 1024px) 100vw, 1152px"
+          priority
         />
 
         <div className="p-6 sm:p-8 space-y-6">
@@ -330,6 +338,11 @@ export default function TournamentDetailPage() {
             <h1 className="text-2xl sm:text-4xl font-extrabold text-white">
               {tournament.title}
             </h1>
+            {tournament.description && (
+              <p className="whitespace-pre-line text-sm text-slate-300 max-w-2xl leading-relaxed">
+                {tournament.description}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-300">
               <span className="inline-flex items-center gap-2">
                 <Calendar className="h-4 w-4 text-cyan-400" />
@@ -389,6 +402,21 @@ export default function TournamentDetailPage() {
                   )
                 )}
               </div>
+            ) : isSuspended ? (
+              <Button variant="secondary" disabled size="lg">
+                <Lock className="h-4 w-4" />
+                Account suspended
+              </Button>
+            ) : isUnverified && tournament.status === "open" ? (
+              <Button
+                variant="secondary"
+                disabled
+                size="lg"
+                className="text-xs sm:text-sm"
+              >
+                <Lock className="h-4 w-4 shrink-0" />
+                Your KDR is waiting for admin verification
+              </Button>
             ) : tournament.status === "full" || seatsLeft === 0 ? (
               <Button variant="secondary" disabled size="lg">
                 <Lock className="h-4 w-4" />
@@ -444,7 +472,7 @@ export default function TournamentDetailPage() {
                 {championTeam.name}
               </h2>
               <p className="text-xs text-slate-300">
-                {championTeam.members.map((m) => m.skid).join(" • ")}
+                {championTeam.members.map((m) => m.ign).join(" • ")}
               </p>
             </div>
           </div>
@@ -479,7 +507,7 @@ export default function TournamentDetailPage() {
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="w-14">#</TableHead>
-                      <TableHead>SKID</TableHead>
+                      <TableHead>Player</TableHead>
                       <TableHead>Region</TableHead>
                       <TableHead>KDR</TableHead>
                       <TableHead>Status</TableHead>
@@ -492,7 +520,7 @@ export default function TournamentDetailPage() {
                           {idx + 1}
                         </TableCell>
                         <TableCell className="font-mono font-bold text-white">
-                          {p.skid}
+                          <PlayerName ign={p.ign} />
                           {user?.id === p.id && (
                             <span className="ml-2 rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-sans text-cyan-300">
                               YOU
@@ -548,7 +576,7 @@ export default function TournamentDetailPage() {
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="truncate font-mono text-sm font-semibold text-slate-100">
-                          {member.skid}
+                          <PlayerName ign={member.ign} />
                         </span>
                         <VerifiedBadge verified={member.kdr_verified} />
                       </div>

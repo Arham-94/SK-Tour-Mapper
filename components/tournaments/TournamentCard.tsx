@@ -16,7 +16,7 @@ import {
   RegionBadge,
   StatusBadge,
 } from "@/components/ui";
-import { TournamentBanner } from "@/components/tournaments/TournamentBanner";
+import { TournamentThumbnail } from "@/components/tournaments/TournamentThumbnail";
 import { formatShortDate, getFormatLabel } from "@/lib/utils";
 
 export interface TournamentCardProps {
@@ -37,15 +37,15 @@ export function TournamentCard({
   return (
     <Card glow className="flex flex-col justify-between h-full overflow-hidden">
       <div>
-        <TournamentBanner
+        <TournamentThumbnail
           title={tournament.title}
           thumbnailUrl={tournament.thumbnail_url}
+          format={tournament.format}
           subtitle={`${getFormatLabel(tournament.format)} • ${
             tournament.schedule_type === "round_robin"
               ? "Round Robin"
               : "Single Elimination"
           }`}
-          heightClass="h-36"
         />
 
         <CardHeader className="pb-3 pt-4">
@@ -59,6 +59,11 @@ export function TournamentCard({
           <CardTitle className="mt-3 line-clamp-1 text-lg text-white">
             {tournament.title}
           </CardTitle>
+          {tournament.description && (
+            <p className="mt-1.5 line-clamp-2 text-xs text-slate-400">
+              {tournament.description}
+            </p>
+          )}
         </CardHeader>
 
         <CardContent className="space-y-4">

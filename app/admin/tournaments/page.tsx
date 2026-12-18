@@ -16,6 +16,7 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { AdminGuard } from "@/components/admin/AdminGuard";
+import { TournamentThumbnail } from "@/components/tournaments/TournamentThumbnail";
 import { useSession } from "@/components/providers/SessionProvider";
 import { formatDateTime } from "@/lib/utils";
 
@@ -46,7 +47,7 @@ export default function AdminTournamentsPage() {
     };
   }, []);
 
-  const isSuperuser = user?.role === "superuser";
+  const isSuperadmin = user?.role === "superuser";
 
   return (
     <AdminGuard>
@@ -63,7 +64,7 @@ export default function AdminTournamentsPage() {
               Includes drafts, open events, live brackets, and finished history.
             </p>
           </div>
-          {isSuperuser && (
+          {isSuperadmin && (
             <Link href="/admin/tournaments/new">
               <Button variant="primary">
                 <Plus className="h-4 w-4" />
@@ -84,7 +85,7 @@ export default function AdminTournamentsPage() {
             title="No tournaments created"
             description="Create a tournament to start taking player registrations."
             action={
-              isSuperuser ? (
+              isSuperadmin ? (
                 <Link href="/admin/tournaments/new">
                   <Button>Create Tournament</Button>
                 </Link>
@@ -100,8 +101,18 @@ export default function AdminTournamentsPage() {
               return (
                 <Card
                   key={t.id}
-                  className="p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between"
+                  className="p-4 sm:p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between"
                 >
+                  <div className="w-full md:w-44 shrink-0 overflow-hidden rounded-xl border border-slate-800/80">
+                    <TournamentThumbnail
+                      title={t.title}
+                      thumbnailUrl={t.thumbnail_url}
+                      format={t.format}
+                      sizes="(max-width: 768px) 100vw, 176px"
+                      compact
+                    />
+                  </div>
+
                   <div className="space-y-2 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <FormatBadge format={t.format} />

@@ -31,6 +31,7 @@ export interface DataRepository {
   logout(): Promise<void>;
   requestPasswordReset(email: string, redirectTo: string): Promise<void>;
   updatePassword(newPassword: string): Promise<void>;
+  updateOwnIgn(playerId: string, ign: string): Promise<Profile>;
   getScreenshotSignedUrl(pathOrUrl: string): Promise<string>;
 
   // Admin Player Management
@@ -42,10 +43,16 @@ export interface DataRepository {
   ): Promise<{ profile: Profile; change: KdrChange }>;
   updateProfileByAdmin(
     playerId: string,
-    updates: { kdr?: number; region?: Region },
+    updates: { ign?: string; kdr?: number; region?: Region },
     changedBy: string
   ): Promise<{ profile: Profile; changes: KdrChange[] }>;
   updateProfileRole(playerId: string, role: UserRole): Promise<Profile>;
+  setProfileSuspended(playerId: string, suspended: boolean): Promise<Profile>;
+  deletePlayerAccount(playerId: string, callerId: string): Promise<void>;
+  resetPlayerPasswordMock(
+    playerId: string,
+    callerId: string
+  ): Promise<{ temporaryPassword: string; ign: string }>;
   getKdrHistory(playerId: string): Promise<KdrChange[]>;
 
   // Tournaments
@@ -61,6 +68,10 @@ export interface DataRepository {
   getPlayerTournaments(playerId: string): Promise<Tournament[]>;
   joinTournament(tournamentId: string, playerId: string): Promise<Registration>;
   leaveTournament(tournamentId: string, playerId: string): Promise<void>;
+  adminRemoveFromTournament(
+    tournamentId: string,
+    playerId: string
+  ): Promise<void>;
 
   // Teams
   getTeams(tournamentId: string): Promise<TeamWithMembers[]>;
@@ -73,6 +84,7 @@ export interface DataRepository {
     playerBId: string
   ): Promise<TeamWithMembers[]>;
   lockTournamentTeams(tournamentId: string): Promise<Tournament>;
+  resetTeamsAndSchedule(tournamentId: string): Promise<Tournament>;
 
   // Matches & Realtime
   getMatches(tournamentId: string): Promise<Match[]>;

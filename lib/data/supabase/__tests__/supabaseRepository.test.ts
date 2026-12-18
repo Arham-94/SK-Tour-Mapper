@@ -55,39 +55,46 @@ describe("Supabase URL normalizer & mappers", () => {
     );
   });
 
-  it("maps DB rows accurately including has_third_place and screenshot_path", () => {
+  it("maps DB rows accurately including ign, is_suspended, description, and has_third_place", () => {
     const prof = mapProfileRow({
       id: "u-1",
+      ign: "TurboKart",
       discord_username: "disc",
       skid: "SK-1",
       kdr: "3.25",
       region: "reg1",
       kdr_verified: true,
+      is_suspended: false,
       screenshot_path: "u-1/stats.png",
       role: "player",
       created_at: "2026-12-14T00:00:00Z",
     });
+    expect(prof.ign).toBe("TurboKart");
     expect(prof.kdr).toBe(3.25);
+    expect(prof.is_suspended).toBe(false);
     expect(prof.screenshot_url).toBe("u-1/stats.png");
 
     const pub = mapPublicPlayerRow({
       id: "u-1",
-      skid: "SK-1",
+      ign: "TurboKart",
       kdr: "3.25",
       kdr_verified: true,
       region: "reg1",
+      role: "player",
     });
     expect(pub).toEqual({
       id: "u-1",
-      skid: "SK-1",
+      ign: "TurboKart",
       kdr: 3.25,
       kdr_verified: true,
       region: "reg1",
+      role: "player",
     });
 
     const tourney = mapTournamentRow({
       id: "t-1",
       title: "Cup",
+      description: "Winner takes all",
       format: "ctf",
       team_size: 6,
       max_players: 12,
@@ -99,7 +106,25 @@ describe("Supabase URL normalizer & mappers", () => {
       has_third_place: true,
     });
     expect(tourney.is_third_place).toBe(true);
+    expect(tourney.description).toBe("Winner takes all");
     expect(tourney.region).toBe("reg1");
+    expect(tourney.thumbnail_url).toBeNull();
+
+    const dataUriTourney = mapTournamentRow({
+      id: "t-2",
+      title: "Mock Cup",
+      description: null,
+      format: "2v2",
+      team_size: 2,
+      max_players: 8,
+      region: "all",
+      thumbnail_url: "data:image/webp;base64,AAAA",
+      start_time: "2026-12-20T00:00:00Z",
+      status: "open",
+      schedule_type: "round_robin",
+      has_third_place: false,
+    });
+    expect(dataUriTourney.thumbnail_url).toBe("data:image/webp;base64,AAAA");
 
     const kdr = mapKdrChangeRow({
       id: 42,
@@ -147,6 +172,15 @@ describe("Supabase URL normalizer & mappers", () => {
       "Cannot leave after teams have been locked."
     );
     expect(
+      translateDbError({ message: "Your KDR must be verified by an admin before you can join" }).message
+    ).toBe("Your KDR must be verified by an admin before you can join.");
+    expect(
+      translateDbError({ message: "Your account is suspended" }).message
+    ).toBe("Your account is suspended. Contact an admin on Discord.");
+    expect(
+      translateDbError({ code: "23505", message: "duplicate key value violates unique constraint registrations_pkey" }).message
+    ).toBe("You already joined this tournament.");
+    expect(
       translateDbError({
         message: "Next-round match already has a result; cannot change this one",
       }).message
@@ -178,10 +212,11 @@ describe("supabaseRepository API logic", () => {
       data: [
         {
           id: "u-1",
-          skid: "SK-PRO",
+          ign: "ProKart",
           kdr: 4.5,
           kdr_verified: true,
           region: "reg2",
+          role: "player",
         },
       ],
       error: null,
@@ -192,7 +227,7 @@ describe("supabaseRepository API logic", () => {
     const list = await supabaseRepository.getPublicPlayers();
     expect(fromMock).toHaveBeenCalledWith("public_players");
     expect(list).toHaveLength(1);
-    expect(list[0].skid).toBe("SK-PRO");
+    expect(list[0].ign).toBe("ProKart");
   });
 
   it("updates only score_a, score_b, winner, status on match score save (lets triggers handle next slot & status)", async () => {

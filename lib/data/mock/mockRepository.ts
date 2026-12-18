@@ -6,7 +6,7 @@ import {
   roundTwoDecimals,
   validateAndResolveMatchResult,
 } from "@/lib/logic";
-import { getRegionLabel, validateMaxPlayers } from "@/lib/utils";
+import { getRegionLabel, validateIgn, validateMaxPlayers } from "@/lib/utils";
 import type {
   CreateTournamentInput,
   KdrChange,
@@ -128,10 +128,11 @@ class MockDataRepository implements DataRepository {
     const db = this.loadState();
     return db.profiles.map((p) => ({
       id: p.id,
-      skid: p.skid,
+      ign: p.ign,
       kdr: p.kdr,
       kdr_verified: p.kdr_verified,
       region: p.region,
+      role: p.role,
     }));
   }
 
@@ -161,8 +162,8 @@ class MockDataRepository implements DataRepository {
   async updatePassword(newPassword: string): Promise<void> {
     const id = await this.getSessionProfileId();
     if (!id) throw new Error("Not signed in.");
-    if (newPassword.length < 6) {
-      throw new Error("Password must be at least 6 characters.");
+    if (newPassword.length < 8) {
+      throw new Error("Password must be at least 8 characters.");
     }
     const db = this.loadState();
     const cred = db.credentials.find((c) => c.profile_id === id);
@@ -170,6 +171,19 @@ class MockDataRepository implements DataRepository {
       cred.password = newPassword;
       this.saveState(db);
     }
+  }
+
+  async updateOwnIgn(playerId: string, ign: string): Promise<Profile> {
+    const ignCheck = validateIgn(ign);
+    if (!ignCheck.valid) {
+      throw new Error(ignCheck.error ?? "Invalid IGN.");
+    }
+    const db = this.loadState();
+    const profile = db.profiles.find((p) => p.id === playerId);
+    if (!profile) throw new Error("Player not found.");
+    profile.ign = ignCheck.trimmed;
+    this.saveState(db);
+    return { ...profile };
   }
 
   async getScreenshotSignedUrl(pathOrUrl: string): Promise<string> {
@@ -231,12 +245,18 @@ class MockDataRepository implements DataRepository {
       throw new Error("This Smash Karts ID (SKID) is already registered.");
     }
 
+    const ignCheck = validateIgn(input.ign);
+    if (!ignCheck.valid) {
+      throw new Error(ignCheck.error ?? "Invalid IGN.");
+    }
     const newProfile: Profile = {
       id: makeId("p"),
+      ign: ignCheck.trimmed,
       discord_username: discord,
       skid,
       kdr: roundTwoDecimals(input.kdr),
       kdr_verified: false,
+      is_suspended: false,
       screenshot_url: input.screenshot_url,
       region: input.region,
       role: "player",
@@ -306,7 +326,7 @@ class MockDataRepository implements DataRepository {
 
   async updateProfileByAdmin(
     playerId: string,
-    updates: { kdr?: number; region?: Region },
+    updates: { ign?: string; kdr?: number; region?: Region },
     changedBy: string
   ): Promise<{ profile: Profile; changes: KdrChange[] }> {
     const db = this.loadState();
@@ -315,6 +335,31 @@ class MockDataRepository implements DataRepository {
 
     const changes: KdrChange[] = [];
     const now = new Date().toISOString();
+
+    if (updates.ign !== undefined) {
+      const ignCheck = validateIgn(updates.ign);
+      if (!ignCheck.valid) {
+        throw new Error(ignCheck.error ?? "Invalid IGN.");
+      }
+      const cleanIgn = ignCheck.trimmed;
+      if (cleanIgn !== profile.ign) {
+        const oldIgn = profile.ign;
+        profile.ign = cleanIgn;
+        const change: KdrChange = {
+          id: makeId("kc"),
+          player_id: playerId,
+          old_kdr: profile.kdr,
+          new_kdr: profile.kdr,
+          change_type: "ign",
+          old_ign: oldIgn,
+          new_ign: cleanIgn,
+          changed_by: changedBy,
+          changed_at: now,
+        };
+        db.kdrChanges.unshift(change);
+        changes.push({ ...change });
+      }
+    }
 
     if (updates.kdr !== undefined) {
       if (Number.isNaN(updates.kdr) || updates.kdr < 0 || updates.kdr > 50) {
@@ -388,9 +433,97 @@ class MockDataRepository implements DataRepository {
     const db = this.loadState();
     const profile = db.profiles.find((p) => p.id === playerId);
     if (!profile) throw new Error("Player not found.");
+    if (profile.role === "superuser") {
+      throw new Error("Another superadmin's role cannot be changed.");
+    }
     profile.role = role;
     this.saveState(db);
     return { ...profile };
+  }
+
+  async setProfileSuspended(
+    playerId: string,
+    suspended: boolean
+  ): Promise<Profile> {
+    const db = this.loadState();
+    const profile = db.profiles.find((p) => p.id === playerId);
+    if (!profile) throw new Error("Player not found.");
+    if (profile.role === "superuser") {
+      throw new Error("Superadmin accounts cannot be suspended.");
+    }
+    profile.is_suspended = suspended;
+    this.saveState(db);
+    return { ...profile };
+  }
+
+  async deletePlayerAccount(playerId: string, callerId: string): Promise<void> {
+    const db = this.loadState();
+    if (playerId === callerId) {
+      throw new Error("You cannot delete your own account.");
+    }
+    const target = db.profiles.find((p) => p.id === playerId);
+    if (!target) throw new Error("Player not found.");
+    if (target.role === "superuser") {
+      throw new Error("Cannot delete another superadmin account.");
+    }
+
+    const activeRegTournamentIds = new Set(
+      db.registrations
+        .filter((r) => r.player_id === playerId)
+        .map((r) => r.tournament_id)
+    );
+    const inActive = db.tournaments.some(
+      (t) =>
+        activeRegTournamentIds.has(t.id) &&
+        (t.status === "teams_locked" || t.status === "live")
+    );
+    if (inActive) {
+      throw new Error(
+        "This player is in an active tournament. Suspend them instead, or finish the tournament first."
+      );
+    }
+
+    db.registrations = db.registrations.filter((r) => r.player_id !== playerId);
+    db.teamMembers = db.teamMembers.filter((tm) => tm.player_id !== playerId);
+    db.kdrChanges = db.kdrChanges.filter((kc) => kc.player_id !== playerId);
+    db.credentials = db.credentials.filter((c) => c.profile_id !== playerId);
+    db.profiles = db.profiles.filter((p) => p.id !== playerId);
+
+    for (const t of db.tournaments) {
+      if (t.status === "full") {
+        const count = db.registrations.filter(
+          (r) => r.tournament_id === t.id
+        ).length;
+        if (count < t.max_players) {
+          t.status = "open";
+        }
+      }
+    }
+
+    this.saveState(db);
+  }
+
+  async resetPlayerPasswordMock(
+    playerId: string,
+    callerId: string
+  ): Promise<{ temporaryPassword: string; ign: string }> {
+    const db = this.loadState();
+    const target = db.profiles.find((p) => p.id === playerId);
+    if (!target) throw new Error("Player not found.");
+    if (target.role === "superuser" && target.id !== callerId) {
+      throw new Error("Cannot reset another superadmin's password.");
+    }
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$";
+    let temp = "SK-";
+    for (let i = 0; i < 10; i++) {
+      temp += chars[Math.floor(Math.random() * chars.length)];
+    }
+    const cred = db.credentials.find((c) => c.profile_id === playerId);
+    if (cred) {
+      cred.password = temp;
+    }
+    this.saveState(db);
+    return { temporaryPassword: temp, ign: target.ign };
   }
 
   async getKdrHistory(playerId: string): Promise<KdrChange[]> {
@@ -424,10 +557,18 @@ class MockDataRepository implements DataRepository {
     if (maxErr) {
       throw new Error(maxErr);
     }
+    const desc =
+      input.description !== undefined && input.description !== null
+        ? input.description.trim() || null
+        : null;
+    if (desc && desc.length > 1000) {
+      throw new Error("Description must be 1000 characters or less.");
+    }
 
     const tournament: Tournament = {
       id: makeId("t"),
       title: input.title.trim(),
+      description: desc,
       format: input.format,
       team_size: input.team_size,
       max_players: input.max_players,
@@ -459,9 +600,19 @@ class MockDataRepository implements DataRepository {
       throw new Error(maxErr);
     }
 
+    let nextDescription = tournament.description;
+    if (input.description !== undefined) {
+      nextDescription =
+        input.description !== null ? input.description.trim() || null : null;
+      if (nextDescription && nextDescription.length > 1000) {
+        throw new Error("Description must be 1000 characters or less.");
+      }
+    }
+
     Object.assign(tournament, {
       ...input,
       title: input.title !== undefined ? input.title.trim() : tournament.title,
+      description: nextDescription,
     });
 
     this.saveState(db);
@@ -524,6 +675,14 @@ class MockDataRepository implements DataRepository {
 
     const player = db.profiles.find((p) => p.id === playerId);
     if (!player) throw new Error("Player profile not found.");
+
+    if (player.is_suspended) {
+      throw new Error("Your account is suspended. Contact an admin on Discord.");
+    }
+
+    if (!player.kdr_verified) {
+      throw new Error("Your KDR must be verified by an admin before you can join.");
+    }
 
     if (tournament.status !== "open") {
       throw new Error("This tournament is not open for registration.");
@@ -614,6 +773,77 @@ class MockDataRepository implements DataRepository {
     this.saveState(db);
   }
 
+  async adminRemoveFromTournament(
+    tournamentId: string,
+    playerId: string
+  ): Promise<void> {
+    const db = this.loadState();
+    const tournament = db.tournaments.find((t) => t.id === tournamentId);
+    if (!tournament) throw new Error("Tournament not found.");
+
+    if (
+      tournament.status !== "draft" &&
+      tournament.status !== "open" &&
+      tournament.status !== "full"
+    ) {
+      throw new Error(
+        "Teams are locked. Reset the teams before removing players."
+      );
+    }
+
+    db.registrations = db.registrations.filter(
+      (r) => !(r.tournament_id === tournamentId && r.player_id === playerId)
+    );
+    const teamIds = new Set(
+      db.teams.filter((t) => t.tournament_id === tournamentId).map((t) => t.id)
+    );
+    db.teamMembers = db.teamMembers.filter(
+      (tm) => !(teamIds.has(tm.team_id) && tm.player_id === playerId)
+    );
+
+    const remainingCount = db.registrations.filter(
+      (r) => r.tournament_id === tournamentId
+    ).length;
+    if (tournament.status === "full" && remainingCount < tournament.max_players) {
+      tournament.status = "open";
+    }
+
+    this.saveState(db);
+  }
+
+  async resetTeamsAndSchedule(tournamentId: string): Promise<Tournament> {
+    const db = this.loadState();
+    const tournament = db.tournaments.find((t) => t.id === tournamentId);
+    if (!tournament) throw new Error("Tournament not found.");
+
+    const hasCompletedMatch = db.matches.some(
+      (m) =>
+        m.tournament_id === tournamentId &&
+        m.status === "completed" &&
+        !m.is_bye
+    );
+    if (hasCompletedMatch) {
+      throw new Error(
+        "Cannot reset teams and schedule after a match has been completed."
+      );
+    }
+
+    const teamIds = new Set(
+      db.teams.filter((t) => t.tournament_id === tournamentId).map((t) => t.id)
+    );
+    db.matches = db.matches.filter((m) => m.tournament_id !== tournamentId);
+    db.teamMembers = db.teamMembers.filter((tm) => !teamIds.has(tm.team_id));
+    db.teams = db.teams.filter((t) => t.tournament_id !== tournamentId);
+
+    const regCount = db.registrations.filter(
+      (r) => r.tournament_id === tournamentId
+    ).length;
+    tournament.status = regCount >= tournament.max_players ? "full" : "open";
+
+    this.saveState(db);
+    return { ...tournament };
+  }
+
   // Teams
   async getTeams(tournamentId: string): Promise<TeamWithMembers[]> {
     const db = this.loadState();
@@ -624,10 +854,17 @@ class MockDataRepository implements DataRepository {
         const memberIds = db.teamMembers
           .filter((tm) => tm.team_id === team.id)
           .map((tm) => tm.player_id);
-        const members = memberIds
+        const members: PublicPlayerInfo[] = memberIds
           .map((pid) => profileMap.get(pid))
           .filter((p): p is Profile => Boolean(p))
-          .map((p) => ({ ...p }));
+          .map((p) => ({
+            id: p.id,
+            ign: p.ign,
+            kdr: p.kdr,
+            kdr_verified: p.kdr_verified,
+            region: p.region,
+            role: p.role,
+          }));
         return {
           ...team,
           members,

@@ -40,6 +40,7 @@ export default function NewTournamentPage() {
   const { toast } = useToast();
 
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [format, setFormat] = useState<TournamentFormat>("2v2");
   const [teamSize, setTeamSize] = useState<number>(2);
   const [maxPlayers, setMaxPlayers] = useState<number>(16);
@@ -85,10 +86,19 @@ export default function NewTournamentPage() {
       return;
     }
 
+    if (description.trim().length > 1000) {
+      toast({
+        title: "Description must be 1000 characters or less.",
+        type: "error",
+      });
+      return;
+    }
+
     setSubmitting(true);
     try {
       const created = await dataRepo.createTournament({
         title,
+        description: description.trim() || null,
         format,
         team_size: teamSize,
         max_players: maxPlayers,
@@ -129,7 +139,7 @@ export default function NewTournamentPage() {
           <CardHeader>
             <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-orange-400">
               <Plus className="h-4 w-4" />
-              Superuser Only
+              Superadmin Only
             </div>
             <CardTitle className="text-2xl text-white">
               Create Tournament
@@ -148,6 +158,35 @@ export default function NewTournamentPage() {
                 onChange={(e) => setTitle(e.target.value)}
                 required
               />
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="tournament-description"
+                    className="block text-sm font-medium text-slate-200"
+                  >
+                    Description <span className="text-slate-500">(optional)</span>
+                  </label>
+                  <span
+                    className={`text-xs font-mono ${
+                      description.length > 1000
+                        ? "text-rose-400"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    {description.length} / 1000
+                  </span>
+                </div>
+                <textarea
+                  id="tournament-description"
+                  rows={4}
+                  maxLength={1000}
+                  placeholder="Add rules, prize pool, lobby schedule, or Discord check-in instructions..."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                />
+              </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <Select

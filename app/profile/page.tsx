@@ -2,7 +2,17 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { KeyRound, Lock, Trophy, User } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  KeyRound,
+  Lock,
+  Pencil,
+  ShieldAlert,
+  Trophy,
+  User,
+  X,
+} from "lucide-react";
 import { dataRepo } from "@/lib/data";
 import type { Tournament } from "@/lib/types";
 import {
@@ -14,19 +24,60 @@ import {
   CardTitle,
   EmptyState,
   FormatBadge,
+  Input,
+  PlayerName,
   RegionBadge,
   RoleBadge,
   StatusBadge,
+  SuspendedBadge,
   VerifiedBadge,
+  useToast,
 } from "@/components/ui";
 import { useSession } from "@/components/providers/SessionProvider";
-import { formatDateTime, formatKdr } from "@/lib/utils";
+import { formatDateTime, formatKdr, validateIgn } from "@/lib/utils";
 
 export default function ProfilePage() {
-  const { user, loading: sessionLoading } = useSession();
+  const {
+    user,
+    loading: sessionLoading,
+    refreshUser,
+    verificationBannerDismissed,
+    dismissVerificationBanner,
+  } = useSession();
+  const { toast } = useToast();
   const [joinedTournaments, setJoinedTournaments] = useState<Tournament[]>([]);
   const [screenshotSrc, setScreenshotSrc] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [editingIgn, setEditingIgn] = useState(false);
+  const [ignDraft, setIgnDraft] = useState(user?.ign ?? "");
+  const [savingIgn, setSavingIgn] = useState(false);
+
+  const handleSaveIgn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const ignCheck = validateIgn(ignDraft);
+    if (!ignCheck.valid) {
+      toast({
+        title: ignCheck.error ?? "Invalid IGN.",
+        type: "error",
+      });
+      return;
+    }
+    setSavingIgn(true);
+    try {
+      await dataRepo.updateOwnIgn(user.id, ignCheck.trimmed);
+      await refreshUser();
+      setEditingIgn(false);
+      toast({ title: "In-game name updated", type: "success" });
+    } catch (err) {
+      toast({
+        title: err instanceof Error ? err.message : "Failed to update IGN",
+        type: "error",
+      });
+    } finally {
+      setSavingIgn(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -106,26 +157,123 @@ export default function ProfilePage() {
         </Link>
       </div>
 
+      {user.is_suspended && (
+        <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
+          <ShieldAlert className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
+          <div>
+            <p className="font-semibold text-rose-200">
+              Your account is suspended. Contact an admin on Discord.
+            </p>
+            <p className="mt-0.5 text-xs text-rose-300/80">
+              You can browse tournaments and view your profile, but joining tournaments is disabled while suspended.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {!user.kdr_verified && !verificationBannerDismissed && (
+        <div className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400 mt-0.5" />
+            <div>
+              <p className="font-semibold">
+                Your KDR is waiting for admin verification
+              </p>
+              <p className="mt-0.5 text-xs text-amber-200/80">
+                An admin checks your uploaded career stats screenshot against your Smash Karts ID before you can join tournaments. Hang tight!
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={dismissVerificationBanner}
+            aria-label="Dismiss verification notice"
+            className="rounded-lg p-1 text-amber-300 hover:bg-amber-500/20 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-5">
         {/* Identity & Locked KDR */}
         <Card className="lg:col-span-3">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="font-mono text-2xl text-white">
-                {user.skid}
-              </CardTitle>
+              {editingIgn ? (
+                <form
+                  onSubmit={handleSaveIgn}
+                  className="flex flex-wrap items-center gap-2 w-full sm:w-auto"
+                >
+                  <Input
+                    aria-label="In-game name (IGN)"
+                    value={ignDraft}
+                    onChange={(e) => setIgnDraft(e.target.value)}
+                    minLength={2}
+                    maxLength={32}
+                    className="h-9 w-48"
+                    required
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="primary"
+                    loading={savingIgn}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setEditingIgn(false);
+                      setIgnDraft(user.ign);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </form>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <CardTitle className="font-mono text-2xl text-white">
+                    <PlayerName ign={user.ign} />
+                  </CardTitle>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIgnDraft(user.ign);
+                      setEditingIgn(true);
+                    }}
+                    title="Edit In-Game Name"
+                    className="rounded-lg border border-slate-700 bg-slate-800/80 p-1.5 text-slate-300 hover:border-cyan-500/50 hover:text-cyan-300 transition-colors cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
               <div className="flex items-center gap-2 flex-wrap">
+                {user.is_suspended && <SuspendedBadge />}
                 <VerifiedBadge verified={user.kdr_verified} />
                 <RegionBadge region={user.region} />
                 <RoleBadge role={user.role} />
               </div>
             </div>
-            <CardDescription>
-              Discord:{" "}
-              <span className="font-mono text-slate-200">
-                {user.discord_username}
-              </span>{" "}
-              (private to admins)
+            <CardDescription className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
+              <span className="inline-flex items-center gap-1">
+                <Lock className="h-3 w-3 text-slate-500" />
+                SKID:{" "}
+                <span className="font-mono text-slate-200">{user.skid}</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Lock className="h-3 w-3 text-slate-500" />
+                Discord:{" "}
+                <span className="font-mono text-slate-200">
+                  {user.discord_username}
+                </span>
+              </span>
+              <span className="text-slate-500">(locked & private to admins)</span>
             </CardDescription>
           </CardHeader>
 
@@ -153,7 +301,7 @@ export default function ProfilePage() {
                 <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
                   <img
                     src={screenshotSrc}
-                    alt={`${user.skid} career stats screenshot`}
+                    alt={`${user.ign} career stats screenshot`}
                     className="max-h-64 w-full object-contain"
                   />
                 </div>

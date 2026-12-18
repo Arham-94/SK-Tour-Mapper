@@ -1,5 +1,5 @@
 import React from "react";
-import { CheckCircle2, Clock, Globe, ShieldAlert, ShieldCheck, Crown } from "lucide-react";
+import { CheckCircle2, Clock, Globe, ShieldAlert, ShieldCheck, Crown, Ban } from "lucide-react";
 import type {
   MatchStatus,
   TournamentFormat,
@@ -7,7 +7,7 @@ import type {
   TournamentStatus,
   UserRole,
 } from "@/lib/types";
-import { cn, getFormatLabel, getRegionLabel, getStatusLabel } from "@/lib/utils";
+import { cn, getFormatLabel, getRegionLabel, getStatusLabel, roleLabel } from "@/lib/utils";
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   variant?:
@@ -104,11 +104,12 @@ export function VerifiedBadge({ verified }: { verified: boolean }) {
 }
 
 export function RoleBadge({ role }: { role: UserRole }) {
+  const label = roleLabel(role);
   if (role === "superuser") {
     return (
       <Badge variant="orange">
         <Crown className="h-3 w-3" />
-        Superuser
+        {label}
       </Badge>
     );
   }
@@ -116,14 +117,23 @@ export function RoleBadge({ role }: { role: UserRole }) {
     return (
       <Badge variant="purple">
         <ShieldCheck className="h-3 w-3" />
-        Admin
+        {label}
       </Badge>
     );
   }
   return (
     <Badge variant="slate">
       <ShieldAlert className="h-3 w-3 opacity-60" />
-      Player
+      {label}
+    </Badge>
+  );
+}
+
+export function SuspendedBadge() {
+  return (
+    <Badge variant="rose" title="Account is suspended">
+      <Ban className="h-3 w-3" />
+      Suspended
     </Badge>
   );
 }

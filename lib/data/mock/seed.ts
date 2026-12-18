@@ -66,36 +66,37 @@ export function createStatsScreenshotSvg(skid: string, kdr: number): string {
 
 const RAW_PLAYERS: Array<{
   id: string;
+  ign: string;
   discord: string;
   skid: string;
   kdr: number;
   verified: boolean;
   region: Region;
 }> = [
-  { id: "p-01", discord: "vortex_gg", skid: "SK-VORTEX-01", kdr: 6.0, verified: true, region: "reg1" },
-  { id: "p-02", discord: "neondrift#102", skid: "SK-DRIFT-02", kdr: 5.42, verified: true, region: "reg2" },
-  { id: "p-03", discord: "apex_rocket", skid: "SK-APEX-03", kdr: 4.85, verified: true, region: "reg1" },
-  { id: "p-04", discord: "cyber_kart", skid: "SK-CYBER-04", kdr: 4.3, verified: true, region: "reg2" },
-  { id: "p-05", discord: "nova_blast", skid: "SK-NOVA-05", kdr: 3.95, verified: true, region: "reg1" },
-  { id: "p-06", discord: "phantom_tire", skid: "SK-PHANTOM-06", kdr: 3.6, verified: false, region: "reg2" },
-  { id: "p-07", discord: "blaze_kart", skid: "SK-BLAZE-07", kdr: 3.25, verified: true, region: "reg1" },
-  { id: "p-08", discord: "nitro_fox", skid: "SK-NITRO-08", kdr: 2.9, verified: true, region: "reg2" },
-  { id: "p-09", discord: "pixel_nuke", skid: "SK-PIXEL-09", kdr: 2.74, verified: false, region: "reg1" },
-  { id: "p-10", discord: "volt_racer", skid: "SK-VOLT-10", kdr: 2.55, verified: true, region: "reg2" },
-  { id: "p-11", discord: "sonic_mine", skid: "SK-SONIC-11", kdr: 2.38, verified: true, region: "reg1" },
-  { id: "p-12", discord: "orbit_spike", skid: "SK-ORBIT-12", kdr: 2.15, verified: false, region: "reg2" },
-  { id: "p-13", discord: "echo_turbo", skid: "SK-ECHO-13", kdr: 1.95, verified: true, region: "reg1" },
-  { id: "p-14", discord: "blitz_shield", skid: "SK-BLITZ-14", kdr: 1.82, verified: true, region: "reg2" },
-  { id: "p-15", discord: "drift_king99", skid: "SK-DKING-15", kdr: 1.68, verified: false, region: "reg1" },
-  { id: "p-16", discord: "chroma_wheel", skid: "SK-CHROMA-16", kdr: 1.54, verified: true, region: "reg2" },
-  { id: "p-17", discord: "pulse_cannon", skid: "SK-PULSE-17", kdr: 1.4, verified: true, region: "reg1" },
-  { id: "p-18", discord: "hyper_spark", skid: "SK-HYPER-18", kdr: 1.28, verified: false, region: "reg2" },
-  { id: "p-19", discord: "frost_bumper", skid: "SK-FROST-19", kdr: 1.15, verified: true, region: "reg1" },
-  { id: "p-20", discord: "cobalt_shell", skid: "SK-COBALT-20", kdr: 0.98, verified: true, region: "reg2" },
-  { id: "p-21", discord: "krypton_axl", skid: "SK-KRYPT-21", kdr: 0.85, verified: false, region: "reg1" },
-  { id: "p-22", discord: "meteor_dash", skid: "SK-METEOR-22", kdr: 0.72, verified: true, region: "reg2" },
-  { id: "p-23", discord: "rusty_bolt", skid: "SK-RUSTY-23", kdr: 0.56, verified: false, region: "reg1" },
-  { id: "p-24", discord: "bumper_buddy", skid: "SK-BUMPER-24", kdr: 0.4, verified: false, region: "reg2" },
+  { id: "p-01", ign: "Vortex", discord: "vortex_gg", skid: "SK-VORTEX-01", kdr: 6.0, verified: true, region: "reg1" },
+  { id: "p-02", ign: "NeonDrift", discord: "neondrift#102", skid: "SK-DRIFT-02", kdr: 5.42, verified: true, region: "reg2" },
+  { id: "p-03", ign: "ApexRocket", discord: "apex_rocket", skid: "SK-APEX-03", kdr: 4.85, verified: true, region: "reg1" },
+  { id: "p-04", ign: "CyberKart", discord: "cyber_kart", skid: "SK-CYBER-04", kdr: 4.3, verified: true, region: "reg2" },
+  { id: "p-05", ign: "NovaBlast", discord: "nova_blast", skid: "SK-NOVA-05", kdr: 3.95, verified: true, region: "reg1" },
+  { id: "p-06", ign: "PhantomTire", discord: "phantom_tire", skid: "SK-PHANTOM-06", kdr: 3.6, verified: false, region: "reg2" },
+  { id: "p-07", ign: "BlazeKart", discord: "blaze_kart", skid: "SK-BLAZE-07", kdr: 3.25, verified: true, region: "reg1" },
+  { id: "p-08", ign: "NitroFox", discord: "nitro_fox", skid: "SK-NITRO-08", kdr: 2.9, verified: true, region: "reg2" },
+  { id: "p-09", ign: "PixelNuke", discord: "pixel_nuke", skid: "SK-PIXEL-09", kdr: 2.74, verified: false, region: "reg1" },
+  { id: "p-10", ign: "VoltRacer", discord: "volt_racer", skid: "SK-VOLT-10", kdr: 2.55, verified: true, region: "reg2" },
+  { id: "p-11", ign: "SonicMine", discord: "sonic_mine", skid: "SK-SONIC-11", kdr: 2.38, verified: true, region: "reg1" },
+  { id: "p-12", ign: "OrbitSpike", discord: "orbit_spike", skid: "SK-ORBIT-12", kdr: 2.15, verified: false, region: "reg2" },
+  { id: "p-13", ign: "EchoTurbo", discord: "echo_turbo", skid: "SK-ECHO-13", kdr: 1.95, verified: true, region: "reg1" },
+  { id: "p-14", ign: "BlitzShield", discord: "blitz_shield", skid: "SK-BLITZ-14", kdr: 1.82, verified: true, region: "reg2" },
+  { id: "p-15", ign: "DriftKing", discord: "drift_king99", skid: "SK-DKING-15", kdr: 1.68, verified: false, region: "reg1" },
+  { id: "p-16", ign: "ChromaWheel", discord: "chroma_wheel", skid: "SK-CHROMA-16", kdr: 1.54, verified: true, region: "reg2" },
+  { id: "p-17", ign: "PulseCannon", discord: "pulse_cannon", skid: "SK-PULSE-17", kdr: 1.4, verified: true, region: "reg1" },
+  { id: "p-18", ign: "HyperSpark", discord: "hyper_spark", skid: "SK-HYPER-18", kdr: 1.28, verified: false, region: "reg2" },
+  { id: "p-19", ign: "FrostBumper", discord: "frost_bumper", skid: "SK-FROST-19", kdr: 1.15, verified: true, region: "reg1" },
+  { id: "p-20", ign: "CobaltShell", discord: "cobalt_shell", skid: "SK-COBALT-20", kdr: 0.98, verified: true, region: "reg2" },
+  { id: "p-21", ign: "KryptonAxl", discord: "krypton_axl", skid: "SK-KRYPT-21", kdr: 0.85, verified: false, region: "reg1" },
+  { id: "p-22", ign: "MeteorDash", discord: "meteor_dash", skid: "SK-METEOR-22", kdr: 0.72, verified: true, region: "reg2" },
+  { id: "p-23", ign: "RustyBolt", discord: "rusty_bolt", skid: "SK-RUSTY-23", kdr: 0.56, verified: false, region: "reg1" },
+  { id: "p-24", ign: "BumperBuddy", discord: "bumper_buddy", skid: "SK-BUMPER-24", kdr: 0.4, verified: false, region: "reg2" },
 ];
 
 export function createSeedData(): MockDatabaseState {
@@ -103,10 +104,12 @@ export function createSeedData(): MockDatabaseState {
 
   const playerProfiles: Profile[] = RAW_PLAYERS.map((p, idx) => ({
     id: p.id,
+    ign: p.ign,
     discord_username: p.discord,
     skid: p.skid,
     kdr: p.kdr,
     kdr_verified: p.verified,
+    is_suspended: false,
     screenshot_url: createStatsScreenshotSvg(p.skid, p.kdr),
     region: p.region,
     role: "player",
@@ -118,10 +121,12 @@ export function createSeedData(): MockDatabaseState {
   const staffProfiles: Profile[] = [
     {
       id: "p-admin",
+      ign: "MarshalAdmin",
       discord_username: "marshal_admin",
       skid: "SK-MARSHAL-99",
       kdr: 2.45,
       kdr_verified: true,
+      is_suspended: false,
       screenshot_url: createStatsScreenshotSvg("SK-MARSHAL-99", 2.45),
       region: "reg1",
       role: "admin",
@@ -129,10 +134,12 @@ export function createSeedData(): MockDatabaseState {
     },
     {
       id: "p-super",
+      ign: "ArenaDirector",
       discord_username: "arena_director",
       skid: "SK-DIRECTOR-00",
       kdr: 4.1,
       kdr_verified: true,
+      is_suspended: false,
       screenshot_url: createStatsScreenshotSvg("SK-DIRECTOR-00", 4.1),
       region: "reg2",
       role: "superuser",
@@ -194,6 +201,8 @@ export function createSeedData(): MockDatabaseState {
     {
       id: "t-open",
       title: "Neon Drift 2v2 Open",
+      description:
+        "Weekly 2v2 round-robin clash. Verified players only — teams are snake-drafted by KDR 15 minutes before start.",
       format: "2v2",
       team_size: 2,
       max_players: 16,
@@ -207,6 +216,8 @@ export function createSeedData(): MockDatabaseState {
     {
       id: "t-full",
       title: "Apex Flag Rush 3v3",
+      description:
+        "High-tempo 3v3 single-elimination knockout cup. Top seeds earn Round 1 byes when brackets expand.",
       format: "3v3",
       team_size: 3,
       max_players: 12,
@@ -220,6 +231,8 @@ export function createSeedData(): MockDatabaseState {
     {
       id: "t-live",
       title: "Turbo Showdown CTF",
+      description:
+        "Capture the Flag league night. Scores reflect total flag captures per match.",
       format: "ctf",
       team_size: 3,
       max_players: 12,
@@ -233,6 +246,8 @@ export function createSeedData(): MockDatabaseState {
     {
       id: "t-finished",
       title: "Midnight Duel 1v1 Championship",
+      description:
+        "1v1 solo seeded knockout championship with a third-place consolation match.",
       format: "1v1",
       team_size: 1,
       max_players: 8,
@@ -246,6 +261,8 @@ export function createSeedData(): MockDatabaseState {
     {
       id: "t-eu-open",
       title: "Euro-NA Rocket Cup 2v2",
+      description:
+        "Region 2 exclusive tournament for EU & US servers. Low ping lobbies guaranteed.",
       format: "2v2",
       team_size: 2,
       max_players: 8,

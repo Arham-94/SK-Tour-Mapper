@@ -8,17 +8,21 @@ import {
   generateTeams,
   getBracketRoundName,
   getBracketSeedOrder,
+  groupAndSortLeaderboard,
   validateAndResolveMatchResult,
 } from "../index";
-import type { Match, Profile, Team } from "@/lib/types";
+import { computeCoverDrawRect } from "@/lib/image";
+import type { Match, Profile, PublicPlayerInfo, Team } from "@/lib/types";
 
 function makePlayer(id: string, kdr: number): Profile {
   return {
     id,
+    ign: `Player_${id}`,
     discord_username: `user_${id}`,
     skid: `SK_${id}`,
     kdr,
     kdr_verified: true,
+    is_suspended: false,
     screenshot_url: "",
     region: "reg1",
     role: "player",
@@ -44,7 +48,11 @@ describe("generateTeams", () => {
     ];
     const result = generateTeams(players, 1);
     expect(result).toHaveLength(3);
-    expect(result.map((t) => t.name)).toEqual(["SK_2", "SK_3", "SK_1"]);
+    expect(result.map((t) => t.name)).toEqual([
+      "Player_2",
+      "Player_3",
+      "Player_1",
+    ]);
     expect(result.map((t) => t.avg_kdr)).toEqual([4.5, 2.8, 1.2]);
   });
 
@@ -407,5 +415,93 @@ describe("standings and score validation", () => {
     expect(standings[1].points).toBe(3);
     expect(standings[1].score_diff).toBe(1);
     expect(standings[2].played).toBe(1); // Live match m3 ignored
+  });
+});
+
+describe("groupAndSortLeaderboard", () => {
+  const sample: PublicPlayerInfo[] = [
+    { id: "p1", ign: "BetaPlayer", kdr: 4.0, kdr_verified: true, region: "reg1", role: "player" },
+    { id: "p2", ign: "AlphaPlayer", kdr: 4.0, kdr_verified: true, region: "reg1", role: "player" },
+    { id: "p3", ign: "UnverifiedAce", kdr: 9.0, kdr_verified: false, region: "reg1", role: "player" },
+    { id: "a1", ign: "ZetaMarshal", kdr: 1.5, kdr_verified: false, region: "reg1", role: "admin" },
+    { id: "a2", ign: "AlphaMarshal", kdr: 3.1, kdr_verified: true, region: "reg2", role: "admin" },
+    { id: "s1", ign: "DirectorOne", kdr: 2.2, kdr_verified: false, region: "reg1", role: "superuser" },
+  ];
+
+  it("orders groups Superadmin -> Admin -> Player, shows unverified staff always, and ties break alphabetically by IGN", () => {
+    const groups = groupAndSortLeaderboard(sample, {
+      includeUnverified: false,
+      regionFilter: "all",
+      search: "",
+    });
+    expect(groups.map((g) => g.role)).toEqual(["superuser", "admin", "player"]);
+    expect(groups[0].players.map((p) => p.ign)).toEqual(["DirectorOne"]);
+    expect(groups[1].players.map((p) => p.ign)).toEqual([
+      "AlphaMarshal",
+      "ZetaMarshal",
+    ]);
+    expect(groups[2].players.map((p) => p.ign)).toEqual([
+      "AlphaPlayer",
+      "BetaPlayer",
+    ]);
+  });
+
+  it("applies includeUnverified only to players and applies region/IGN search to all groups", () => {
+    const withUnverified = groupAndSortLeaderboard(sample, {
+      includeUnverified: true,
+      regionFilter: "reg1",
+      search: "",
+    });
+    expect(withUnverified.map((g) => g.role)).toEqual([
+      "superuser",
+      "admin",
+      "player",
+    ]);
+    expect(withUnverified[1].players.map((p) => p.ign)).toEqual(["ZetaMarshal"]);
+    expect(withUnverified[2].players.map((p) => p.ign)).toEqual([
+      "UnverifiedAce",
+      "AlphaPlayer",
+      "BetaPlayer",
+    ]);
+
+    const searched = groupAndSortLeaderboard(sample, {
+      includeUnverified: true,
+      regionFilter: "all",
+      search: "marshal",
+    });
+    expect(searched.map((g) => g.role)).toEqual(["admin"]);
+    expect(searched[0].players.map((p) => p.ign)).toEqual([
+      "AlphaMarshal",
+      "ZetaMarshal",
+    ]);
+  });
+});
+
+describe("computeCoverDrawRect (16:9 thumbnail cropping)", () => {
+  it("covers 1280x720 cleanly for landscape, portrait, and tiny source images", () => {
+    const landscape = computeCoverDrawRect(1920, 1080, 1280, 720, {
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+    });
+    expect(landscape.drawW).toBe(1280);
+    expect(landscape.drawH).toBe(720);
+
+    const portrait = computeCoverDrawRect(600, 1200, 1280, 720, {
+      panX: 0,
+      panY: -1,
+      zoom: 1,
+    });
+    expect(portrait.drawW).toBe(1280);
+    expect(portrait.drawH).toBe(2560);
+    expect(portrait.destY).toBeLessThan(0);
+
+    const tiny = computeCoverDrawRect(160, 90, 1280, 720, {
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+    });
+    expect(tiny.drawW).toBe(1280);
+    expect(tiny.drawH).toBe(720);
   });
 });

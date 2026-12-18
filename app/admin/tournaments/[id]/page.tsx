@@ -12,13 +12,16 @@ import {
   GitBranch,
   Lock,
   Minus,
-  Pencil,
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
+  Search,
+  Settings,
   Trash2,
   Trophy,
+  UserMinus,
   Users,
 } from "lucide-react";
 import { dataRepo } from "@/lib/data";
@@ -51,20 +54,29 @@ import {
   FormatBadge,
   Input,
   Modal,
+  PlayerName,
   ProgressBar,
   RegionBadge,
   Select,
   Skeleton,
   StatusBadge,
+  SuspendedBadge,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   Tabs,
   VerifiedBadge,
   useToast,
 } from "@/components/ui";
 import { AdminGuard } from "@/components/admin/AdminGuard";
 import { BracketView } from "@/components/tournaments/BracketView";
+import { ScheduleView } from "@/components/tournaments/ScheduleView";
 import { StandingsTable } from "@/components/tournaments/StandingsTable";
 import { ThumbnailUploader } from "@/components/tournaments/ThumbnailUploader";
-import { TournamentBanner } from "@/components/tournaments/TournamentBanner";
+import { TournamentThumbnail } from "@/components/tournaments/TournamentThumbnail";
 import { useSession } from "@/components/providers/SessionProvider";
 import {
   cn,
@@ -97,7 +109,14 @@ export default function AdminManageTournamentPage() {
   const [teams, setTeams] = useState<TeamWithMembers[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("matches");
+  const [activeTab, setActiveTab] = useState("players");
+
+  // Players tab state
+  const [playerSearch, setPlayerSearch] = useState("");
+  const [removePlayerTarget, setRemovePlayerTarget] = useState<Profile | null>(
+    null
+  );
+  const [removedWhileTeamsExist, setRemovedWhileTeamsExist] = useState(false);
 
   // Score inputs state keyed by matchId
   const [scoreInputs, setScoreInputs] = useState<
@@ -105,11 +124,11 @@ export default function AdminManageTournamentPage() {
   >({});
   const [savingMatchId, setSavingMatchId] = useState<string | null>(null);
 
-  // Superuser modals & swap state
+  // Superadmin modals & swap state
   const [unverifiedModalOpen, setUnverifiedModalOpen] = useState(false);
   const [lockConfirmOpen, setLockConfirmOpen] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [editModalOpen, setEditModalOpen] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
 
   const [swapSlotA, setSwapSlotA] = useState<{
@@ -121,8 +140,9 @@ export default function AdminManageTournamentPage() {
     player: Profile;
   } | null>(null);
 
-  // Edit form state
+  // Settings / Edit form state
   const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
   const [editFormat, setEditFormat] = useState<TournamentFormat>("2v2");
   const [editTeamSize, setEditTeamSize] = useState(2);
   const [editMaxPlayers, setEditMaxPlayers] = useState(16);
@@ -133,7 +153,20 @@ export default function AdminManageTournamentPage() {
   const [editThumbnailUrl, setEditThumbnailUrl] = useState<string | null>(null);
   const [editIsThirdPlace, setEditIsThirdPlace] = useState(false);
 
-  const isSuperuser = user?.role === "superuser";
+  const isSuperadmin = user?.role === "superuser";
+
+  const syncEditFields = useCallback((t: Tournament) => {
+    setEditTitle(t.title);
+    setEditDescription(t.description ?? "");
+    setEditFormat(t.format);
+    setEditTeamSize(t.team_size);
+    setEditMaxPlayers(t.max_players);
+    setEditStartTime(toLocalInputValue(t.start_time));
+    setEditScheduleType(t.schedule_type);
+    setEditRegion(t.region);
+    setEditThumbnailUrl(t.thumbnail_url);
+    setEditIsThirdPlace(t.is_third_place);
+  }, []);
 
   const loadData = useCallback(async () => {
     try {
@@ -144,16 +177,12 @@ export default function AdminManageTournamentPage() {
         dataRepo.getTeams(tournamentId),
         dataRepo.getMatches(tournamentId),
       ]);
-      const profileMap = new Map(profs.map((p) => [p.id, p]));
-      const enrichedTeams = tTeams.map((team) => ({
-        ...team,
-        members: team.members.map((m) => profileMap.get(m.id) ?? m),
-      }));
 
       setTournament(t);
+      if (t) syncEditFields(t);
       setRegistrations(regs);
       setProfiles(profs);
-      setTeams(enrichedTeams);
+      setTeams(tTeams);
       setMatches(tMatches);
 
       const initialScores: Record<string, { a: string; b: string }> = {};
@@ -167,7 +196,7 @@ export default function AdminManageTournamentPage() {
     } finally {
       setLoading(false);
     }
-  }, [tournamentId]);
+  }, [tournamentId, syncEditFields]);
 
   useEffect(() => {
     void loadData();
@@ -180,20 +209,45 @@ export default function AdminManageTournamentPage() {
     return unsubscribe;
   }, [loadData, tournamentId]);
 
+  const profileMap = useMemo(
+    () => new Map(profiles.map((p) => [p.id, p])),
+    [profiles]
+  );
+
   const anyMatchPlayed = matches.some(
     (m) => m.status === "live" || (m.status === "completed" && !m.is_bye)
   );
-  const registeredProfiles = useMemo(() => {
-    const map = new Map(profiles.map((p) => [p.id, p]));
+  const anyCompletedMatch = matches.some(
+    (m) => m.status === "completed" && !m.is_bye
+  );
+
+  const registeredEntries = useMemo(() => {
     return registrations
-      .map((r) => map.get(r.player_id))
-      .filter((p): p is Profile => Boolean(p))
-      .sort((a, b) => b.kdr - a.kdr);
-  }, [profiles, registrations]);
+      .map((reg) => {
+        const p = profileMap.get(reg.player_id);
+        return p ? { reg, profile: p } : null;
+      })
+      .filter(
+        (entry): entry is { reg: Registration; profile: Profile } =>
+          entry !== null
+      )
+      .sort((a, b) => b.profile.kdr - a.profile.kdr);
+  }, [profileMap, registrations]);
+
+  const filteredRegisteredEntries = useMemo(() => {
+    const q = playerSearch.trim().toLowerCase();
+    if (!q) return registeredEntries;
+    return registeredEntries.filter(
+      ({ profile }) =>
+        profile.ign.toLowerCase().includes(q) ||
+        profile.discord_username.toLowerCase().includes(q) ||
+        profile.skid.toLowerCase().includes(q)
+    );
+  }, [registeredEntries, playerSearch]);
 
   const unverifiedRegistered = useMemo(
-    () => registeredProfiles.filter((p) => !p.kdr_verified),
-    [registeredProfiles]
+    () => registeredEntries.map((e) => e.profile).filter((p) => !p.kdr_verified),
+    [registeredEntries]
   );
 
   const isTeamsLocked = Boolean(
@@ -203,6 +257,21 @@ export default function AdminManageTournamentPage() {
         tournament.status === "finished")
   );
   const teamsFrozen = isTeamsLocked || matches.length > 0;
+
+  // Detect whether current teams differ from registered players before locking
+  const teamsOutOfDate = useMemo(() => {
+    if (isTeamsLocked || teams.length === 0) return false;
+    if (removedWhileTeamsExist) return true;
+    const regIds = new Set(registrations.map((r) => r.player_id));
+    const teamMemberIds = new Set(
+      teams.flatMap((team) => team.members.map((m) => m.id))
+    );
+    if (regIds.size !== teamMemberIds.size) return true;
+    for (const id of teamMemberIds) {
+      if (!regIds.has(id)) return true;
+    }
+    return false;
+  }, [isTeamsLocked, teams, registrations, removedWhileTeamsExist]);
 
   const standings = useMemo(() => {
     if (!tournament || tournament.schedule_type !== "round_robin") return [];
@@ -216,6 +285,11 @@ export default function AdminManageTournamentPage() {
     const teamB = teams.find((t) => t.id === swapSlotB.teamId);
     if (!teamA || !teamB) return null;
 
+    const getKdrList = (members: typeof teamA.members) =>
+      members.map((m) => ({
+        kdr: profileMap.get(m.id)?.kdr ?? m.kdr,
+      }));
+
     const nextMembersA = teamA.members.map((m) =>
       m.id === swapSlotA.player.id ? swapSlotB.player : m
     );
@@ -223,8 +297,8 @@ export default function AdminManageTournamentPage() {
       m.id === swapSlotB.player.id ? swapSlotA.player : m
     );
 
-    const newAvgA = calculateAvgKdr(nextMembersA);
-    const newAvgB = calculateAvgKdr(nextMembersB);
+    const newAvgA = calculateAvgKdr(getKdrList(nextMembersA));
+    const newAvgB = calculateAvgKdr(getKdrList(nextMembersB));
 
     return {
       teamA,
@@ -234,7 +308,7 @@ export default function AdminManageTournamentPage() {
       deltaA: roundTwoDecimals(newAvgA - teamA.avg_kdr),
       deltaB: roundTwoDecimals(newAvgB - teamB.avg_kdr),
     };
-  }, [swapSlotA, swapSlotB, teams]);
+  }, [swapSlotA, swapSlotB, teams, profileMap]);
 
   const runGenerateTeams = async () => {
     if (!tournament) return;
@@ -244,6 +318,7 @@ export default function AdminManageTournamentPage() {
       setSwapSlotA(null);
       setSwapSlotB(null);
       setUnverifiedModalOpen(false);
+      setRemovedWhileTeamsExist(false);
       toast({
         title:
           tournament.format === "1v1"
@@ -274,7 +349,7 @@ export default function AdminManageTournamentPage() {
   const handleQuickVerify = async (player: Profile) => {
     try {
       await dataRepo.verifyProfileKdr(player.id, true);
-      toast({ title: `${player.skid} verified`, type: "success" });
+      toast({ title: `${player.ign} verified`, type: "success" });
       await loadData();
     } catch (err) {
       toast({
@@ -284,8 +359,64 @@ export default function AdminManageTournamentPage() {
     }
   };
 
+  const handleRemovePlayerFromTournament = async () => {
+    if (!tournament || !removePlayerTarget || !isSuperadmin) return;
+    setBusyAction(true);
+    try {
+      await dataRepo.adminRemoveFromTournament(
+        tournament.id,
+        removePlayerTarget.id
+      );
+      if (teams.length > 0 || matches.length > 0) {
+        setRemovedWhileTeamsExist(true);
+      }
+      toast({
+        title: `Removed ${removePlayerTarget.ign} from tournament`,
+        type: "success",
+      });
+      setRemovePlayerTarget(null);
+      await loadData();
+    } catch (err) {
+      toast({
+        title:
+          err instanceof Error ? err.message : "Failed to remove player",
+        type: "error",
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleResetTeamsAndSchedule = async () => {
+    if (!tournament || !isSuperadmin) return;
+    setBusyAction(true);
+    try {
+      await dataRepo.resetTeamsAndSchedule(tournament.id);
+      setResetConfirmOpen(false);
+      setRemovedWhileTeamsExist(false);
+      setSwapSlotA(null);
+      setSwapSlotB(null);
+      toast({
+        title: "Teams and schedule cleared",
+        description: "Tournament capacity status updated.",
+        type: "success",
+      });
+      await loadData();
+    } catch (err) {
+      toast({
+        title:
+          err instanceof Error
+            ? err.message
+            : "Failed to reset teams and schedule",
+        type: "error",
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const handleSelectPlayerForSwap = (teamId: string, player: Profile) => {
-    if (!isSuperuser || teamsFrozen || tournament?.format === "1v1") return;
+    if (!isSuperadmin || teamsFrozen || tournament?.format === "1v1") return;
 
     if (swapSlotA?.player.id === player.id) {
       setSwapSlotA(null);
@@ -302,7 +433,6 @@ export default function AdminManageTournamentPage() {
     }
 
     if (swapSlotA.teamId === teamId) {
-      // Replace slot A within same team
       setSwapSlotA({ teamId, player });
       return;
     }
@@ -322,7 +452,7 @@ export default function AdminManageTournamentPage() {
         swapSlotB.player.id
       );
       toast({
-        title: `Swapped ${swapSlotA.player.skid} ↔ ${swapSlotB.player.skid}`,
+        title: `Swapped ${swapSlotA.player.ign} ↔ ${swapSlotB.player.ign}`,
         type: "success",
       });
       setSwapSlotA(null);
@@ -365,7 +495,7 @@ export default function AdminManageTournamentPage() {
       await dataRepo.generateTournamentSchedule(tournament.id);
       toast({ title: "Match schedule generated!", type: "success" });
       await loadData();
-      setActiveTab("matches");
+      setActiveTab("schedule");
     } catch (err) {
       toast({
         title:
@@ -378,7 +508,7 @@ export default function AdminManageTournamentPage() {
   };
 
   const handleStatusChange = async (nextStatus: TournamentStatus) => {
-    if (!tournament || !isSuperuser) return;
+    if (!tournament || !isSuperadmin) return;
     try {
       await dataRepo.setTournamentStatus(tournament.id, nextStatus);
       toast({
@@ -394,27 +524,20 @@ export default function AdminManageTournamentPage() {
     }
   };
 
-  const openEditModal = () => {
-    if (!tournament) return;
-    setEditTitle(tournament.title);
-    setEditFormat(tournament.format);
-    setEditTeamSize(tournament.team_size);
-    setEditMaxPlayers(tournament.max_players);
-    setEditStartTime(toLocalInputValue(tournament.start_time));
-    setEditScheduleType(tournament.schedule_type);
-    setEditRegion(tournament.region);
-    setEditThumbnailUrl(tournament.thumbnail_url);
-    setEditIsThirdPlace(tournament.is_third_place);
-    setEditModalOpen(true);
-  };
-
   const editMaxPlayersError = validateMaxPlayers(editMaxPlayers, editTeamSize);
 
-  const handleSaveEdit = async (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tournament) return;
+    if (!tournament || !isSuperadmin) return;
     if (!editTitle.trim()) {
       toast({ title: "Tournament title is required.", type: "error" });
+      return;
+    }
+    if (editDescription.trim().length > 1000) {
+      toast({
+        title: "Description must be 1000 characters or less.",
+        type: "error",
+      });
       return;
     }
     if (editMaxPlayersError) {
@@ -425,6 +548,7 @@ export default function AdminManageTournamentPage() {
     try {
       await dataRepo.updateTournament(tournament.id, {
         title: editTitle,
+        description: editDescription.trim() || null,
         format: editFormat,
         team_size: editTeamSize,
         max_players: editMaxPlayers,
@@ -435,8 +559,7 @@ export default function AdminManageTournamentPage() {
         is_third_place:
           editScheduleType === "single_elimination" ? editIsThirdPlace : false,
       });
-      setEditModalOpen(false);
-      toast({ title: "Tournament details updated", type: "success" });
+      toast({ title: "Tournament settings updated", type: "success" });
       await loadData();
     } catch (err) {
       toast({
@@ -544,6 +667,94 @@ export default function AdminManageTournamentPage() {
     return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
   }, [matches]);
 
+  const tabItems = useMemo(() => {
+    if (!tournament) return [];
+    const playableCount = matches.filter(
+      (m) => !m.is_bye && m.team_a && m.team_b
+    ).length;
+
+    if (isSuperadmin) {
+      return [
+        {
+          id: "players",
+          label: "Players",
+          badge: registrations.length,
+          icon: <Users className="h-4 w-4" />,
+        },
+        {
+          id: "teams",
+          label: tournament.format === "1v1" ? "Seeds" : "Teams",
+          badge: teams.length,
+          icon: <ArrowLeftRight className="h-4 w-4" />,
+        },
+        {
+          id: "schedule",
+          label:
+            tournament.schedule_type === "single_elimination"
+              ? "Bracket / Schedule"
+              : "Schedule / Standings",
+          badge: matches.length,
+          icon:
+            tournament.schedule_type === "single_elimination" ? (
+              <GitBranch className="h-4 w-4" />
+            ) : (
+              <CalendarDays className="h-4 w-4" />
+            ),
+        },
+        {
+          id: "results",
+          label: "Results",
+          badge: playableCount,
+          icon: <Trophy className="h-4 w-4" />,
+        },
+        {
+          id: "settings",
+          label: "Settings",
+          icon: <Settings className="h-4 w-4" />,
+        },
+      ];
+    }
+
+    return [
+      {
+        id: "players",
+        label: "Players",
+        badge: registrations.length,
+        icon: <Users className="h-4 w-4" />,
+      },
+      {
+        id: "schedule",
+        label:
+          tournament.schedule_type === "single_elimination"
+            ? "Bracket / Schedule"
+            : "Schedule / Standings",
+        badge: matches.length,
+        icon:
+          tournament.schedule_type === "single_elimination" ? (
+            <GitBranch className="h-4 w-4" />
+          ) : (
+            <CalendarDays className="h-4 w-4" />
+          ),
+      },
+      {
+        id: "results",
+        label: "Results",
+        badge: playableCount,
+        icon: <Trophy className="h-4 w-4" />,
+      },
+    ];
+  }, [
+    tournament,
+    isSuperadmin,
+    registrations.length,
+    teams.length,
+    matches,
+  ]);
+
+  const effectiveTab = tabItems.some((t) => t.id === activeTab)
+    ? activeTab
+    : "players";
+
   if (loading) {
     return (
       <AdminGuard>
@@ -594,138 +805,180 @@ export default function AdminManageTournamentPage() {
 
         {/* Summary & Controls */}
         <Card className="overflow-hidden">
-          <TournamentBanner
+          <TournamentThumbnail
             title={tournament.title}
             thumbnailUrl={tournament.thumbnail_url}
-            heightClass="h-32 sm:h-40"
+            format={tournament.format}
+            sizes="(max-width: 1024px) 100vw, 1152px"
           />
           <div className="p-6 space-y-5">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <FormatBadge format={tournament.format} />
-                <RegionBadge region={tournament.region} />
-                <StatusBadge status={tournament.status} />
-                <Badge variant="slate">
-                  {tournament.schedule_type === "round_robin"
-                    ? "Round Robin"
-                    : "Single Elimination"}
-                </Badge>
-                {tournament.is_third_place && (
-                  <Badge variant="purple">3rd Place Match</Badge>
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <FormatBadge format={tournament.format} />
+                  <RegionBadge region={tournament.region} />
+                  <StatusBadge status={tournament.status} />
+                  <Badge variant="slate">
+                    {tournament.schedule_type === "round_robin"
+                      ? "Round Robin"
+                      : "Single Elimination"}
+                  </Badge>
+                  {tournament.is_third_place && (
+                    <Badge variant="purple">3rd Place Match</Badge>
+                  )}
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
+                  {tournament.title}
+                </h1>
+                {tournament.description && (
+                  <p className="whitespace-pre-line text-sm text-slate-300 max-w-2xl">
+                    {tournament.description}
+                  </p>
                 )}
+                <p className="text-xs text-slate-400">
+                  Starts {formatDateTime(tournament.start_time)} • Team size:{" "}
+                  {tournament.team_size} • Registered: {registrations.length} /{" "}
+                  {tournament.max_players}
+                </p>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-                {tournament.title}
-              </h1>
-              <p className="text-xs text-slate-400">
-                Starts {formatDateTime(tournament.start_time)} • Team size:{" "}
-                {tournament.team_size} • Registered: {registrations.length} /{" "}
-                {tournament.max_players}
-              </p>
+
+              {isSuperadmin && (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <select
+                    aria-label="Tournament status"
+                    value={tournament.status}
+                    onChange={(e) =>
+                      handleStatusChange(e.target.value as TournamentStatus)
+                    }
+                    className="h-9 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="open">Open</option>
+                    <option value="full">Full</option>
+                    <option value="teams_locked">Teams Locked</option>
+                    <option value="live">Live</option>
+                    <option value="finished">Finished</option>
+                  </select>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setActiveTab("settings")}
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    Settings
+                  </Button>
+                </div>
+              )}
             </div>
 
-            {isSuperuser && (
-              <div className="flex flex-wrap items-center gap-2.5">
-                <select
-                  aria-label="Tournament status"
-                  value={tournament.status}
-                  onChange={(e) =>
-                    handleStatusChange(e.target.value as TournamentStatus)
-                  }
-                  className="h-9 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                >
-                  <option value="draft">Draft</option>
-                  <option value="open">Open</option>
-                  <option value="full">Full</option>
-                  <option value="teams_locked">Teams Locked</option>
-                  <option value="live">Live</option>
-                  <option value="finished">Finished</option>
-                </select>
-                <Button variant="secondary" size="sm" onClick={openEditModal}>
-                  <Pencil className="h-3.5 w-3.5" />
-                  Edit
-                </Button>
+            <ProgressBar
+              current={registrations.length}
+              max={tournament.max_players}
+            />
+
+            {/* Superadmin Action Toolbar */}
+            {isSuperadmin && (
+              <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-800 pt-4">
                 <Button
-                  variant="danger"
+                  variant="primary"
                   size="sm"
-                  onClick={() => setDeleteConfirmOpen(true)}
+                  disabled={teamsFrozen || busyAction}
+                  onClick={handleRequestGenerateTeams}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {teams.length > 0
+                    ? tournament.format === "1v1"
+                      ? "Regenerate Seeds"
+                      : "Regenerate Teams"
+                    : tournament.format === "1v1"
+                      ? "Seed 1v1 Players"
+                      : "Generate Teams"}
                 </Button>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    isTeamsLocked ||
+                    busyAction ||
+                    (teams.length < 2 && tournament.format !== "1v1")
+                  }
+                  onClick={() => setLockConfirmOpen(true)}
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  Lock Teams
+                </Button>
+
+                <Button
+                  variant="accent"
+                  size="sm"
+                  disabled={
+                    busyAction ||
+                    tournament.status === "live" ||
+                    tournament.status === "finished" ||
+                    anyMatchPlayed ||
+                    (isTeamsLocked && matches.length > 0)
+                  }
+                  onClick={handleGenerateSchedule}
+                >
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  {matches.length > 0
+                    ? "Regenerate Schedule"
+                    : "Generate Schedule"}
+                </Button>
+
+                {(teams.length > 0 || matches.length > 0) && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busyAction || anyCompletedMatch}
+                    title={
+                      anyCompletedMatch
+                        ? "Cannot reset after a match has been completed."
+                        : "Delete teams and schedule and reopen registrations"
+                    }
+                    onClick={() => setResetConfirmOpen(true)}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset teams and schedule
+                  </Button>
+                )}
+
+                {teamsFrozen && (
+                  <span className="text-xs text-violet-300 flex items-center gap-1 ml-auto">
+                    <Lock className="h-3.5 w-3.5" />
+                    {isTeamsLocked
+                      ? "Teams locked — roster changes disabled"
+                      : "Schedule exists — team changes disabled"}
+                  </span>
+                )}
               </div>
             )}
           </div>
+        </Card>
 
-          <ProgressBar
-            current={registrations.length}
-            max={tournament.max_players}
-          />
-
-          {/* Superuser Action Toolbar */}
-          {isSuperuser && (
-            <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-800 pt-4">
+        {teamsOutOfDate && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/45 bg-amber-500/10 p-4 text-sm text-amber-100">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0" />
+              <span>
+                <strong>Teams are out of date. Regenerate them.</strong>{" "}
+                Registrations changed after teams were generated.
+              </span>
+            </div>
+            {isSuperadmin && !teamsFrozen && (
               <Button
-                variant="primary"
                 size="sm"
-                disabled={teamsFrozen || busyAction}
+                variant="accent"
+                disabled={busyAction}
                 onClick={handleRequestGenerateTeams}
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                {teams.length > 0
-                  ? tournament.format === "1v1"
-                    ? "Regenerate Seeds"
-                    : "Regenerate Teams"
-                  : tournament.format === "1v1"
-                    ? "Seed 1v1 Players"
-                    : "Generate Teams"}
+                Regenerate Teams
               </Button>
-
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={
-                  isTeamsLocked ||
-                  busyAction ||
-                  (teams.length < 2 && tournament.format !== "1v1")
-                }
-                onClick={() => setLockConfirmOpen(true)}
-              >
-                <Lock className="h-3.5 w-3.5" />
-                Lock Teams
-              </Button>
-
-              <Button
-                variant="accent"
-                size="sm"
-                disabled={
-                  busyAction ||
-                  tournament.status === "live" ||
-                  tournament.status === "finished" ||
-                  anyMatchPlayed ||
-                  (isTeamsLocked && matches.length > 0)
-                }
-                onClick={handleGenerateSchedule}
-              >
-                <CalendarDays className="h-3.5 w-3.5" />
-                {matches.length > 0
-                  ? "Regenerate Schedule"
-                  : "Generate Schedule"}
-              </Button>
-
-              {teamsFrozen && (
-                <span className="text-xs text-violet-300 flex items-center gap-1 ml-auto">
-                  <Lock className="h-3.5 w-3.5" />
-                  {isTeamsLocked
-                    ? "Teams locked — roster changes disabled"
-                    : "Schedule exists — team changes disabled"}
-                </span>
-              )}
-            </div>
-          )}
+            )}
           </div>
-        </Card>
+        )}
 
         {championTeam && (
           <div className="rounded-2xl border border-amber-400/45 bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-violet-500/15 p-4 flex items-center justify-between gap-4">
@@ -740,57 +993,354 @@ export default function AdminManageTournamentPage() {
                 </p>
               </div>
             </div>
-            <Badge variant="orange">Avg KDR {formatKdr(championTeam.avg_kdr)}</Badge>
+            <Badge variant="orange">
+              Avg KDR {formatKdr(championTeam.avg_kdr)}
+            </Badge>
           </div>
         )}
 
         {/* Tabs */}
         <Tabs
-          activeTab={activeTab}
+          activeTab={effectiveTab}
           onChange={setActiveTab}
-          items={[
-            {
-              id: "matches",
-              label: "Matches & Scores",
-              badge: matches.length,
-              icon: <CalendarDays className="h-4 w-4" />,
-            },
-            {
-              id: "teams",
-              label:
-                tournament.format === "1v1"
-                  ? "Seeds & Roster"
-                  : "Teams & Swap",
-              badge: teams.length,
-              icon: <Users className="h-4 w-4" />,
-            },
-            {
-              id: "standings",
-              label:
-                tournament.schedule_type === "single_elimination"
-                  ? "Bracket"
-                  : "Standings",
-              icon:
-                tournament.schedule_type === "single_elimination" ? (
-                  <GitBranch className="h-4 w-4" />
-                ) : (
-                  <Trophy className="h-4 w-4" />
-                ),
-            },
-          ]}
+          items={tabItems}
         />
 
-        {/* Tab 1: Matches & Score Entry */}
-        {activeTab === "matches" && (
+        {/* Players Tab */}
+        {effectiveTab === "players" && (
+          <Card>
+            <CardHeader className="space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <CardTitle>
+                    Registered players {registrations.length} /{" "}
+                    {tournament.max_players}
+                  </CardTitle>
+                  {!isSuperadmin && (
+                    <p className="mt-1 text-xs text-slate-400">
+                      Read-only roster view. Only a superadmin can remove players or reset teams.
+                    </p>
+                  )}
+                </div>
+                <div className="relative w-full sm:w-72">
+                  <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-500" />
+                  <Input
+                    aria-label="Search registered players"
+                    placeholder="Search IGN, Discord, or SKID..."
+                    value={playerSearch}
+                    onChange={(e) => setPlayerSearch(e.target.value)}
+                    className="pl-10"
+                  />
+                </div>
+              </div>
+              <ProgressBar
+                current={registrations.length}
+                max={tournament.max_players}
+              />
+            </CardHeader>
+            <CardContent className="p-0">
+              {filteredRegisteredEntries.length === 0 ? (
+                <div className="p-6">
+                  <EmptyState
+                    icon={Users}
+                    title={
+                      registrations.length === 0
+                        ? "No players registered yet"
+                        : "No matching players"
+                    }
+                    description={
+                      registrations.length === 0
+                        ? "Players will appear here once they join this tournament."
+                        : "Try clearing your search query."
+                    }
+                  />
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>IGN</TableHead>
+                      <TableHead>Discord</TableHead>
+                      <TableHead>SKID</TableHead>
+                      <TableHead>KDR</TableHead>
+                      <TableHead>Region</TableHead>
+                      <TableHead>Verified</TableHead>
+                      <TableHead>Joined</TableHead>
+                      {isSuperadmin && (
+                        <TableHead className="text-right">Actions</TableHead>
+                      )}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredRegisteredEntries.map(({ reg, profile }) => (
+                      <TableRow key={profile.id}>
+                        <TableCell>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono font-bold text-white">
+                              <PlayerName ign={profile.ign} />
+                            </span>
+                            {profile.is_suspended && (
+                              <SuspendedBadge />
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-slate-300">
+                          {profile.discord_username}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-slate-300">
+                          {profile.skid}
+                        </TableCell>
+                        <TableCell className="font-mono font-bold text-cyan-300 tabular-nums">
+                          {formatKdr(profile.kdr)}
+                        </TableCell>
+                        <TableCell>
+                          <RegionBadge region={profile.region} short />
+                        </TableCell>
+                        <TableCell>
+                          <VerifiedBadge verified={profile.kdr_verified} />
+                        </TableCell>
+                        <TableCell className="text-xs text-slate-400">
+                          {formatDateTime(reg.joined_at)}
+                        </TableCell>
+                        {isSuperadmin && (
+                          <TableCell className="text-right">
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              disabled={busyAction}
+                              onClick={() => setRemovePlayerTarget(profile)}
+                            >
+                              <UserMinus className="h-3.5 w-3.5" />
+                              Remove
+                            </Button>
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Teams Tab (Superadmin) */}
+        {effectiveTab === "teams" && isSuperadmin && (
+          <div className="space-y-5">
+            {!teamsFrozen &&
+              tournament.format !== "1v1" &&
+              teams.length > 1 && (
+                <Card className="p-4 border-cyan-500/35 bg-cyan-500/5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-cyan-200">
+                      <ArrowLeftRight className="h-4 w-4 text-cyan-400" />
+                      <span>
+                        Manual Swap: Click one player on a team, then a player
+                        on another team to preview KDR impact.
+                      </span>
+                    </div>
+                    {(swapSlotA || swapSlotB) && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setSwapSlotA(null);
+                          setSwapSlotB(null);
+                        }}
+                      >
+                        Clear Selection
+                      </Button>
+                    )}
+                  </div>
+
+                  {swapPreview && (
+                    <div className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="grid gap-3 sm:grid-cols-2 flex-1 text-xs">
+                        <div>
+                          <span className="text-slate-400">
+                            {swapPreview.teamA.name}:{" "}
+                          </span>
+                          <span className="font-mono text-slate-200">
+                            {formatKdr(swapPreview.teamA.avg_kdr)} →{" "}
+                            <strong className="text-cyan-300">
+                              {formatKdr(swapPreview.newAvgA)}
+                            </strong>{" "}
+                            ({swapPreview.deltaA >= 0 ? "+" : ""}
+                            {swapPreview.deltaA.toFixed(2)})
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400">
+                            {swapPreview.teamB.name}:{" "}
+                          </span>
+                          <span className="font-mono text-slate-200">
+                            {formatKdr(swapPreview.teamB.avg_kdr)} →{" "}
+                            <strong className="text-cyan-300">
+                              {formatKdr(swapPreview.newAvgB)}
+                            </strong>{" "}
+                            ({swapPreview.deltaB >= 0 ? "+" : ""}
+                            {swapPreview.deltaB.toFixed(2)})
+                          </span>
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={busyAction}
+                        onClick={handleConfirmSwap}
+                      >
+                        Confirm Swap
+                      </Button>
+                    </div>
+                  )}
+                </Card>
+              )}
+
+            {teams.length === 0 ? (
+              <EmptyState
+                icon={Users}
+                title="No teams generated yet"
+                description={`${registrations.length} of ${tournament.max_players} players registered.`}
+              />
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {teams.map((team, idx) => (
+                  <Card key={team.id} className="p-5 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                      <div>
+                        <span className="text-[11px] font-mono uppercase text-slate-500">
+                          {tournament.format === "1v1"
+                            ? `Seed #${idx + 1}`
+                            : "Team"}
+                        </span>
+                        <h3 className="text-base font-bold text-white">
+                          {team.name}
+                        </h3>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[11px] uppercase text-slate-500">
+                          Avg KDR
+                        </span>
+                        <p className="font-mono text-lg font-extrabold text-cyan-300">
+                          {formatKdr(team.avg_kdr)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      {team.members.map((member) => {
+                        const fullProfile = profileMap.get(member.id);
+                        const isSelected =
+                          swapSlotA?.player.id === member.id ||
+                          swapSlotB?.player.id === member.id;
+                        const canSwap =
+                          isSuperadmin &&
+                          !teamsFrozen &&
+                          tournament.format !== "1v1" &&
+                          Boolean(fullProfile);
+
+                        return (
+                          <button
+                            key={member.id}
+                            type="button"
+                            disabled={!canSwap}
+                            onClick={() =>
+                              fullProfile &&
+                              handleSelectPlayerForSwap(team.id, fullProfile)
+                            }
+                            className={cn(
+                              "flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition-all",
+                              canSwap && "cursor-pointer hover:border-cyan-500/50",
+                              isSelected
+                                ? "border-cyan-400 bg-cyan-500/15"
+                                : "border-slate-800 bg-slate-900/70"
+                            )}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-sm font-bold text-white truncate">
+                                  <PlayerName ign={member.ign} />
+                                </span>
+                                <VerifiedBadge verified={member.kdr_verified} />
+                              </div>
+                              {fullProfile && (
+                                <p className="text-[11px] font-mono text-slate-400 truncate">
+                                  SKID: {fullProfile.skid} • Discord:{" "}
+                                  {fullProfile.discord_username}
+                                </p>
+                              )}
+                            </div>
+                            <span className="font-mono text-xs font-bold text-cyan-300 pl-2">
+                              {formatKdr(member.kdr)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Bracket / Schedule Tab */}
+        {effectiveTab === "schedule" && (
+          <div className="space-y-6">
+            {matches.length === 0 ? (
+              <Card>
+                <CardContent className="p-6">
+                  <EmptyState
+                    icon={CalendarDays}
+                    title="Schedule not generated"
+                    description={
+                      isSuperadmin
+                        ? "Generate teams first, then click Generate Schedule above."
+                        : "A superadmin must generate the schedule before matches appear."
+                    }
+                  />
+                </CardContent>
+              </Card>
+            ) : tournament.schedule_type === "single_elimination" ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Tournament Bracket</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <BracketView matches={matches} teams={teams} />
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="space-y-6">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Live Standings</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <StandingsTable rows={standings} />
+                  </CardContent>
+                </Card>
+                <ScheduleView
+                  matches={matches}
+                  teams={teams}
+                  scheduleType={tournament.schedule_type}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Results / Score Entry Tab */}
+        {effectiveTab === "results" && (
           <div className="space-y-6">
             {matches.length === 0 ? (
               <EmptyState
-                icon={CalendarDays}
+                icon={Trophy}
                 title="No schedule generated yet"
                 description={
-                  isSuperuser
+                  isSuperadmin
                     ? "Generate teams first, then click Generate Schedule above."
-                    : "A superuser must generate the match schedule before scores can be entered."
+                    : "A superadmin must generate the match schedule before scores can be entered."
                 }
               />
             ) : (
@@ -942,185 +1492,263 @@ export default function AdminManageTournamentPage() {
           </div>
         )}
 
-        {/* Tab 2: Teams & Swap */}
-        {activeTab === "teams" && (
-          <div className="space-y-5">
-            {isSuperuser &&
-              !teamsFrozen &&
-              tournament.format !== "1v1" &&
-              teams.length > 1 && (
-                <Card className="p-4 border-cyan-500/35 bg-cyan-500/5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-cyan-200">
-                      <ArrowLeftRight className="h-4 w-4 text-cyan-400" />
-                      <span>
-                        Manual Swap: Click one player on a team, then a player
-                        on another team to preview KDR impact.
+        {/* Settings Tab (Superadmin) */}
+        {effectiveTab === "settings" && isSuperadmin && (
+          <div className="grid gap-6 lg:grid-cols-3">
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle>Tournament Settings</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <form
+                  onSubmit={handleSaveSettings}
+                  className="space-y-4"
+                  noValidate
+                >
+                  <Input
+                    label="Title"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    required
+                  />
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="edit-tournament-description"
+                        className="block text-sm font-medium text-slate-200"
+                      >
+                        Description{" "}
+                        <span className="text-slate-500">(optional)</span>
+                      </label>
+                      <span
+                        className={`text-xs font-mono ${
+                          editDescription.length > 1000
+                            ? "text-rose-400"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        {editDescription.length} / 1000
                       </span>
                     </div>
-                    {(swapSlotA || swapSlotB) && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setSwapSlotA(null);
-                          setSwapSlotB(null);
-                        }}
-                      >
-                        Clear Selection
-                      </Button>
-                    )}
+                    <textarea
+                      id="edit-tournament-description"
+                      rows={4}
+                      maxLength={1000}
+                      placeholder="Rules, lobby check-in details, prize pool..."
+                      value={editDescription}
+                      onChange={(e) => setEditDescription(e.target.value)}
+                      className="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                    />
                   </div>
-
-                  {swapPreview && (
-                    <div className="rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="grid gap-3 sm:grid-cols-2 flex-1 text-xs">
-                        <div>
-                          <span className="text-slate-400">
-                            {swapPreview.teamA.name}:{" "}
-                          </span>
-                          <span className="font-mono text-slate-200">
-                            {formatKdr(swapPreview.teamA.avg_kdr)} →{" "}
-                            <strong className="text-cyan-300">
-                              {formatKdr(swapPreview.newAvgA)}
-                            </strong>{" "}
-                            ({swapPreview.deltaA >= 0 ? "+" : ""}
-                            {swapPreview.deltaA.toFixed(2)})
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400">
-                            {swapPreview.teamB.name}:{" "}
-                          </span>
-                          <span className="font-mono text-slate-200">
-                            {formatKdr(swapPreview.teamB.avg_kdr)} →{" "}
-                            <strong className="text-cyan-300">
-                              {formatKdr(swapPreview.newAvgB)}
-                            </strong>{" "}
-                            ({swapPreview.deltaB >= 0 ? "+" : ""}
-                            {swapPreview.deltaB.toFixed(2)})
-                          </span>
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        loading={busyAction}
-                        onClick={handleConfirmSwap}
-                      >
-                        Confirm Swap
-                      </Button>
-                    </div>
-                  )}
-                </Card>
-              )}
-
-            {teams.length === 0 ? (
-              <EmptyState
-                icon={Users}
-                title="No teams generated yet"
-                description={`${registrations.length} of ${tournament.max_players} players registered.`}
-              />
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {teams.map((team, idx) => (
-                  <Card key={team.id} className="p-5 space-y-3">
-                    <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                      <div>
-                        <span className="text-[11px] font-mono uppercase text-slate-500">
-                          {tournament.format === "1v1"
-                            ? `Seed #${idx + 1}`
-                            : "Team"}
-                        </span>
-                        <h3 className="text-base font-bold text-white">
-                          {team.name}
-                        </h3>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-[11px] uppercase text-slate-500">
-                          Avg KDR
-                        </span>
-                        <p className="font-mono text-lg font-extrabold text-cyan-300">
-                          {formatKdr(team.avg_kdr)}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      {team.members.map((member) => {
-                        const isSelected =
-                          swapSlotA?.player.id === member.id ||
-                          swapSlotB?.player.id === member.id;
-                        const canSwap =
-                          isSuperuser &&
-                          !teamsFrozen &&
-                          tournament.format !== "1v1";
-
-                        return (
-                          <button
-                            key={member.id}
-                            type="button"
-                            disabled={!canSwap}
-                            onClick={() =>
-                              handleSelectPlayerForSwap(team.id, member)
-                            }
-                            className={cn(
-                              "flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition-all",
-                              canSwap && "cursor-pointer hover:border-cyan-500/50",
-                              isSelected
-                                ? "border-cyan-400 bg-cyan-500/15"
-                                : "border-slate-800 bg-slate-900/70"
-                            )}
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-sm font-bold text-white truncate">
-                                  {member.skid}
-                                </span>
-                                <VerifiedBadge verified={member.kdr_verified} />
-                              </div>
-                              <p className="text-[11px] font-mono text-slate-400 truncate">
-                                {member.discord_username}
-                              </p>
-                            </div>
-                            <span className="font-mono text-xs font-bold text-cyan-300 pl-2">
-                              {formatKdr(member.kdr)}
-                            </span>
-                          </button>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Select
+                      label="Format"
+                      value={editFormat}
+                      onChange={(e) => {
+                        const f = e.target.value as TournamentFormat;
+                        setEditFormat(f);
+                        const nextSize =
+                          f === "1v1" ? 1 : f === "2v2" ? 2 : 3;
+                        setEditTeamSize(nextSize);
+                        setEditMaxPlayers((prev) =>
+                          snapMaxPlayers(prev, nextSize)
                         );
-                      })}
+                      }}
+                    >
+                      <option value="1v1">1v1</option>
+                      <option value="2v2">2v2</option>
+                      <option value="3v3">3v3</option>
+                      <option value="ctf">CTF</option>
+                    </Select>
+                    <Input
+                      label="Team Size"
+                      type="number"
+                      step="any"
+                      disabled={editFormat !== "ctf"}
+                      value={editTeamSize}
+                      onChange={(e) => {
+                        const parsed = Number.parseInt(e.target.value, 10);
+                        const nextSize = Number.isNaN(parsed)
+                          ? 1
+                          : Math.max(1, Math.min(12, parsed));
+                        setEditTeamSize(nextSize);
+                        setEditMaxPlayers((prev) =>
+                          snapMaxPlayers(prev, nextSize)
+                        );
+                      }}
+                    />
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="edit-max-players"
+                        className="block text-sm font-medium text-slate-200"
+                      >
+                        Max Players
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="md"
+                          aria-label="Decrease max players by one team"
+                          disabled={editMaxPlayers <= editTeamSize * 2}
+                          onClick={() =>
+                            setEditMaxPlayers((prev) =>
+                              Math.max(
+                                editTeamSize * 2,
+                                snapMaxPlayers(prev, editTeamSize) -
+                                  editTeamSize
+                              )
+                            )
+                          }
+                          className="px-2.5 shrink-0"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </Button>
+                        <Input
+                          id="edit-max-players"
+                          type="number"
+                          step="any"
+                          value={
+                            Number.isNaN(editMaxPlayers) ? "" : editMaxPlayers
+                          }
+                          onChange={(e) => {
+                            const val = Number.parseInt(e.target.value, 10);
+                            setEditMaxPlayers(Number.isNaN(val) ? 0 : val);
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="md"
+                          aria-label="Increase max players by one team"
+                          onClick={() =>
+                            setEditMaxPlayers(
+                              (prev) =>
+                                snapMaxPlayers(prev, editTeamSize) +
+                                editTeamSize
+                            )
+                          }
+                          className="px-2.5 shrink-0"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                      {editMaxPlayersError ? (
+                        <p className="text-xs text-rose-400 font-medium">
+                          {editMaxPlayersError}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-cyan-300">
+                          This creates {editMaxPlayers / editTeamSize}{" "}
+                          {editFormat === "1v1" ? "solo seeds" : "teams"}
+                        </p>
+                      )}
                     </div>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+                    <Select
+                      label="Schedule Type"
+                      value={editScheduleType}
+                      onChange={(e) =>
+                        setEditScheduleType(e.target.value as ScheduleType)
+                      }
+                    >
+                      <option value="round_robin">Round Robin</option>
+                      <option value="single_elimination">
+                        Single Elimination
+                      </option>
+                    </Select>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Input
+                      label="Start Time"
+                      type="datetime-local"
+                      value={editStartTime}
+                      onChange={(e) => setEditStartTime(e.target.value)}
+                      required
+                    />
+                    <Select
+                      label="Region"
+                      value={editRegion}
+                      onChange={(e) =>
+                        setEditRegion(e.target.value as TournamentRegion)
+                      }
+                    >
+                      <option value="all">All Regions (Global)</option>
+                      <option value="reg1">Region 1: Asia, India</option>
+                      <option value="reg2">Region 2: EU, US</option>
+                    </Select>
+                  </div>
+                  {editScheduleType === "single_elimination" && (
+                    <label className="flex h-10 items-center gap-3 rounded-xl border border-slate-700/80 bg-slate-950/80 px-3.5 text-sm text-slate-200 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={editIsThirdPlace}
+                        onChange={(e) => setEditIsThirdPlace(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-cyan-500 focus:ring-cyan-400"
+                      />
+                      <span>Include third-place match</span>
+                    </label>
+                  )}
+                  <ThumbnailUploader
+                    value={editThumbnailUrl}
+                    onChange={setEditThumbnailUrl}
+                  />
+                  <div className="flex justify-end gap-3 pt-2">
+                    <Button type="submit" loading={busyAction}>
+                      <Save className="h-4 w-4" />
+                      Save Changes
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
 
-        {/* Tab 3: Standings / Bracket */}
-        {activeTab === "standings" && (
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                {tournament.schedule_type === "single_elimination"
-                  ? "Live Bracket"
-                  : "Live Standings"}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {matches.length === 0 ? (
-                <EmptyState
-                  icon={Trophy}
-                  title="Schedule not generated"
-                  description="Generate the schedule to view standings or the bracket."
-                />
-              ) : tournament.schedule_type === "single_elimination" ? (
-                <BracketView matches={matches} teams={teams} />
-              ) : (
-                <StandingsTable rows={standings} />
-              )}
-            </CardContent>
-          </Card>
+            <Card className="h-fit border-rose-500/30">
+              <CardHeader>
+                <CardTitle className="text-rose-300">Danger Zone</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2 text-xs text-slate-400">
+                  <p>
+                    Resetting teams and schedule removes generated teams and matches and reopens registration based on current capacity.
+                  </p>
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    disabled={
+                      busyAction ||
+                      anyCompletedMatch ||
+                      (teams.length === 0 && matches.length === 0)
+                    }
+                    onClick={() => setResetConfirmOpen(true)}
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    Reset teams and schedule
+                  </Button>
+                  {anyCompletedMatch && (
+                    <p className="text-[11px] text-amber-300">
+                      Reset is blocked because at least one match is already completed.
+                    </p>
+                  )}
+                </div>
+
+                <div className="border-t border-slate-800 pt-4 space-y-2">
+                  <p className="text-xs text-slate-400">
+                    Permanently delete this tournament and all associated rosters and match records.
+                  </p>
+                  <Button
+                    variant="danger"
+                    className="w-full"
+                    onClick={() => setDeleteConfirmOpen(true)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Delete Tournament
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         )}
 
         {/* Unverified Players Warning Modal */}
@@ -1148,10 +1776,11 @@ export default function AdminManageTournamentPage() {
                 >
                   <div>
                     <p className="font-mono text-sm font-bold text-white">
-                      {p.skid}
+                      <PlayerName ign={p.ign} />
                     </p>
                     <p className="text-xs text-slate-400">
-                      Discord: {p.discord_username} • KDR: {formatKdr(p.kdr)}
+                      SKID: {p.skid} • Discord: {p.discord_username} • KDR:{" "}
+                      {formatKdr(p.kdr)}
                     </p>
                   </div>
                   <Button
@@ -1184,174 +1813,29 @@ export default function AdminManageTournamentPage() {
           </div>
         </Modal>
 
-        {/* Edit Tournament Modal */}
-        <Modal
-          open={editModalOpen}
-          onClose={() => setEditModalOpen(false)}
-          title="Edit Tournament"
-          size="md"
-        >
-          <form onSubmit={handleSaveEdit} className="space-y-4" noValidate>
-            <Input
-              label="Title"
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-              required
-            />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Select
-                label="Format"
-                value={editFormat}
-                onChange={(e) => {
-                  const f = e.target.value as TournamentFormat;
-                  setEditFormat(f);
-                  const nextSize =
-                    f === "1v1" ? 1 : f === "2v2" ? 2 : 3;
-                  setEditTeamSize(nextSize);
-                  setEditMaxPlayers((prev) => snapMaxPlayers(prev, nextSize));
-                }}
-              >
-                <option value="1v1">1v1</option>
-                <option value="2v2">2v2</option>
-                <option value="3v3">3v3</option>
-                <option value="ctf">CTF</option>
-              </Select>
-              <Input
-                label="Team Size"
-                type="number"
-                step="any"
-                disabled={editFormat !== "ctf"}
-                value={editTeamSize}
-                onChange={(e) => {
-                  const parsed = Number.parseInt(e.target.value, 10);
-                  const nextSize = Number.isNaN(parsed)
-                    ? 1
-                    : Math.max(1, Math.min(12, parsed));
-                  setEditTeamSize(nextSize);
-                  setEditMaxPlayers((prev) => snapMaxPlayers(prev, nextSize));
-                }}
-              />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="edit-max-players"
-                  className="block text-sm font-medium text-slate-200"
-                >
-                  Max Players
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="md"
-                    aria-label="Decrease max players by one team"
-                    disabled={editMaxPlayers <= editTeamSize * 2}
-                    onClick={() =>
-                      setEditMaxPlayers((prev) =>
-                        Math.max(
-                          editTeamSize * 2,
-                          snapMaxPlayers(prev, editTeamSize) - editTeamSize
-                        )
-                      )
-                    }
-                    className="px-2.5 shrink-0"
-                  >
-                    <Minus className="h-3.5 w-3.5" />
-                  </Button>
-                  <Input
-                    id="edit-max-players"
-                    type="number"
-                    step="any"
-                    value={Number.isNaN(editMaxPlayers) ? "" : editMaxPlayers}
-                    onChange={(e) => {
-                      const val = Number.parseInt(e.target.value, 10);
-                      setEditMaxPlayers(Number.isNaN(val) ? 0 : val);
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="md"
-                    aria-label="Increase max players by one team"
-                    onClick={() =>
-                      setEditMaxPlayers((prev) =>
-                        snapMaxPlayers(prev, editTeamSize) + editTeamSize
-                      )
-                    }
-                    className="px-2.5 shrink-0"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-                {editMaxPlayersError ? (
-                  <p className="text-xs text-rose-400 font-medium">
-                    {editMaxPlayersError}
-                  </p>
-                ) : (
-                  <p className="text-xs text-cyan-300">
-                    This creates {editMaxPlayers / editTeamSize}{" "}
-                    {editFormat === "1v1" ? "solo seeds" : "teams"}
-                  </p>
-                )}
-              </div>
-              <Select
-                label="Schedule Type"
-                value={editScheduleType}
-                onChange={(e) =>
-                  setEditScheduleType(e.target.value as ScheduleType)
-                }
-              >
-                <option value="round_robin">Round Robin</option>
-                <option value="single_elimination">Single Elimination</option>
-              </Select>
-            </div>
-            <Input
-              label="Start Time"
-              type="datetime-local"
-              value={editStartTime}
-              onChange={(e) => setEditStartTime(e.target.value)}
-              required
-            />
-            <Select
-              label="Region"
-              value={editRegion}
-              onChange={(e) =>
-                setEditRegion(e.target.value as TournamentRegion)
-              }
-            >
-              <option value="all">All Regions (Global)</option>
-              <option value="reg1">Region 1: Asia, India</option>
-              <option value="reg2">Region 2: EU, US</option>
-            </Select>
-            {editScheduleType === "single_elimination" && (
-              <label className="flex h-10 items-center gap-3 rounded-xl border border-slate-700/80 bg-slate-950/80 px-3.5 text-sm text-slate-200 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={editIsThirdPlace}
-                  onChange={(e) => setEditIsThirdPlace(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-cyan-500 focus:ring-cyan-400"
-                />
-                <span>Include third-place match</span>
-              </label>
-            )}
-            <ThumbnailUploader
-              value={editThumbnailUrl}
-              onChange={setEditThumbnailUrl}
-            />
-            <div className="flex justify-end gap-3 pt-2">
-              <Button
-                variant="secondary"
-                onClick={() => setEditModalOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" loading={busyAction}>
-                Save Changes
-              </Button>
-            </div>
-          </form>
-        </Modal>
+        {/* Confirm Remove Player from Tournament */}
+        <ConfirmDialog
+          open={Boolean(removePlayerTarget)}
+          onClose={() => setRemovePlayerTarget(null)}
+          onConfirm={handleRemovePlayerFromTournament}
+          title={`Remove ${removePlayerTarget?.ign ?? "player"}?`}
+          description="Removes this player's registration and any unlocked team assignment in this tournament. If the tournament was full, a seat will reopen."
+          confirmLabel="Remove from tournament"
+          variant="danger"
+          loading={busyAction}
+        />
+
+        {/* Confirm Reset Teams & Schedule */}
+        <ConfirmDialog
+          open={resetConfirmOpen}
+          onClose={() => setResetConfirmOpen(false)}
+          onConfirm={handleResetTeamsAndSchedule}
+          title="Reset Teams and Schedule?"
+          description="Deletes all generated teams and matches for this tournament and sets status back to Open (or Full if registrations equal max players). Blocked if any match is completed."
+          confirmLabel="Reset Teams & Schedule"
+          variant="danger"
+          loading={busyAction}
+        />
 
         {/* Confirm Lock Teams */}
         <ConfirmDialog

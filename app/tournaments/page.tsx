@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Search, Trophy } from "lucide-react";
+import { AlertTriangle, Search, ShieldAlert, Trophy, X } from "lucide-react";
 import { dataRepo } from "@/lib/data";
 import type {
   Registration,
@@ -20,7 +20,8 @@ import { TournamentCard } from "@/components/tournaments/TournamentCard";
 import { useSession } from "@/components/providers/SessionProvider";
 
 export default function TournamentsPage() {
-  const { user } = useSession();
+  const { user, verificationBannerDismissed, dismissVerificationBanner } =
+    useSession();
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,6 +80,44 @@ export default function TournamentsPage() {
           </p>
         </div>
       </div>
+
+      {user?.is_suspended && (
+        <div className="flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
+          <ShieldAlert className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
+          <div>
+            <p className="font-semibold">
+              Your account is suspended. Contact an admin on Discord.
+            </p>
+            <p className="mt-0.5 text-xs text-rose-300/80">
+              Joining tournaments is disabled while your account is suspended.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {user && !user.kdr_verified && !verificationBannerDismissed && (
+        <div className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400 mt-0.5" />
+            <div>
+              <p className="font-semibold">
+                Your KDR is waiting for admin verification
+              </p>
+              <p className="mt-0.5 text-xs text-amber-200/80">
+                An admin checks your uploaded stats screenshot before you can join a tournament. You can browse brackets and schedules right now.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={dismissVerificationBanner}
+            aria-label="Dismiss verification notice"
+            className="rounded-lg p-1 text-amber-300 hover:bg-amber-500/20 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="grid gap-3 rounded-2xl border border-slate-800/90 bg-[#0d1326]/90 p-4 sm:grid-cols-5">
